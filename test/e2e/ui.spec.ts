@@ -45,11 +45,25 @@ test("tail and since reopen the stream with those query params", async ({ page }
   await expect(logs).toContainText("history 07");
   await expect(logs).not.toContainText("history 06");
 
-  await page.getByLabel("Since").fill("2026-12-22T10:00:00");
+  await page.getByLabel("Since").selectOption({ label: "Last 1 hour" });
   const sinceRequest = page.waitForRequest(/\/logs\/stream\?.*since=/);
   await page.getByRole("button", { name: "Apply" }).click();
-  const since = new URL((await sinceRequest).url()).searchParams.get("since");
-  expect(since).toBe(String(Date.parse("2026-12-22T10:00:00Z") / 1000));
+  const since = Number(new URL((await sinceRequest).url()).searchParams.get("since"));
+  expect(Math.abs(since - (Date.now() / 1000 - 3600))).toBeLessThan(60);
+  await expect(page).toHaveURL(/since=1h/);
+
+  await page.reload();
+  await expect(page.getByLabel("Since")).toHaveValue("1h");
+});
+
+test("filters stay inside a narrow viewport", async ({ page }) => {
+  await page.setViewportSize({ width: 520, height: 600 });
+  await page.goto("/?container=web");
+
+  for (const control of [page.getByLabel("Tail"), page.getByLabel("Since"), page.getByRole("button", { name: "Apply" })]) {
+    const box = await control.boundingBox();
+    expect(box!.x + box!.width).toBeLessThanOrEqual(520);
+  }
 });
 
 test("a stopped container's stream ends", async ({ page }) => {

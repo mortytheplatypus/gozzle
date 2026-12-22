@@ -54,14 +54,14 @@
   li button.exited { color: var(--muted); }
 
   main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
-  .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 10px 12px; border-bottom: 1px solid var(--border); }
+  .toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px 16px; padding: 10px 12px; border-bottom: 1px solid var(--border); }
   .current { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
   #name { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #status.running { color: var(--green); }
   #status.stopped { color: var(--red); }
-  form { display: flex; gap: 12px; align-items: center; }
+  form { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
   form label { color: var(--muted); }
-  form input { margin-left: 4px; padding: 3px 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--input); }
+  form input, form select { margin-left: 4px; padding: 3px 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--input); }
   form input[type="number"] { width: 80px; }
   form button { padding: 4px 14px; border: 0; border-radius: 6px; background: var(--text); color: var(--base); cursor: pointer; }
 
@@ -91,7 +91,17 @@
     </div>
     <form id="filters">
       <label>Tail <input id="tail" name="tail" type="number" min="0" max="{{TAIL_MAX}}" placeholder="{{TAIL_DEFAULT}}"></label>
-      <label>Since <input id="since" name="since" type="datetime-local" step="1"></label>
+      <label>Since
+        <select id="since" name="since">
+          <option value="">Any time</option>
+          <option value="5m">Last 5 minutes</option>
+          <option value="15m">Last 15 minutes</option>
+          <option value="1h">Last 1 hour</option>
+          <option value="6h">Last 6 hours</option>
+          <option value="24h">Last 24 hours</option>
+          <option value="7d">Last 7 days</option>
+        </select>
+      </label>
       <button type="submit">Apply</button>
     </form>
   </header>
@@ -112,6 +122,7 @@
   const maxLines = Number(els.tail.max);
   let source = null;
   let pending = [];
+  const sinceSeconds = { "5m": 300, "15m": 900, "1h": 3600, "6h": 21600, "24h": 86400, "7d": 604800 };
 
   els.tail.value = params.get("tail") ?? "";
   els.since.value = params.get("since") ?? "";
@@ -169,7 +180,7 @@
 
     const q = new URLSearchParams();
     if (els.tail.value !== "") q.set("tail", els.tail.value);
-    if (els.since.value !== "") q.set("since", Math.floor(new Date(els.since.value).getTime() / 1000));
+    if (els.since.value !== "") q.set("since", Math.floor(Date.now() / 1000) - sinceSeconds[els.since.value]);
 
     const running = states[name] === "running";
     setStatus(running ? "running" : "stopped", running);
