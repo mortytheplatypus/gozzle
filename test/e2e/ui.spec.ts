@@ -68,3 +68,18 @@ test("log text is shown as text, not HTML", async ({ page }) => {
   await expect(logs).toContainText("history 05 <b>not bold</b>");
   await expect(logs.locator("b")).toHaveCount(0);
 });
+
+test("theme toggle switches to dark and is remembered", async ({ page }) => {
+  await page.goto("/");
+  const toggle = page.getByRole("switch", { name: "Dark theme" });
+  await expect(toggle).toHaveAttribute("aria-checked", "false");
+  await expect(page.locator("body")).toHaveCSS("background-color", "rgb(248, 239, 227)");
+
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-checked", "true");
+  await expect(page.locator("body")).toHaveCSS("background-color", "rgb(0, 2, 15)");
+
+  await page.reload();
+  await expect(toggle).toHaveAttribute("aria-checked", "true");
+  await expect(page.locator("body")).toHaveCSS("background-color", "rgb(0, 2, 15)");
+});

@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>gozzle</title>
+<script>document.documentElement.dataset.theme = localStorage.getItem("theme") ?? "light";</script>
 <style>
   :root {
     --base: #f8efe3;
@@ -15,18 +16,37 @@
     --muted: #8a7b6b;
     --green: #15803d;
     --red: #b91c1c;
+    --input: #fff;
+  }
+  [data-theme="dark"] {
+    color-scheme: dark;
+    --base: #00020f;
+    --panel: #010520;
+    --border: #161b3a;
+    --hover: #0b1030;
+    --selected: #141a42;
+    --text: #e4e5ee;
+    --muted: #868aa6;
+    --green: #4ade80;
+    --red: #f87171;
+    --input: #00020f;
   }
   * { box-sizing: border-box; }
   body { margin: 0; height: 100vh; display: flex; gap: 12px; padding: 12px; font: 14px system-ui, sans-serif; background: var(--base); color: var(--text); }
   aside, main { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; }
   button, input { font: inherit; color: inherit; }
 
-  aside { width: 240px; padding: 12px; overflow-y: auto; }
+  aside { width: 240px; padding: 12px; display: flex; flex-direction: column; }
   aside header { display: flex; justify-content: space-between; align-items: center; }
   h1 { font-size: 16px; margin: 0; }
   #refresh { border: 1px solid var(--border); border-radius: 6px; background: none; padding: 2px 8px; cursor: pointer; }
   #refresh:hover { background: var(--hover); }
-  ul { list-style: none; margin: 12px 0 0; padding: 0; }
+  ul { flex: 1; overflow-y: auto; list-style: none; margin: 12px 0; padding: 0; }
+  #theme { display: flex; align-items: center; gap: 10px; padding: 6px 4px; border: 0; background: none; cursor: pointer; }
+  #theme .track { position: relative; width: 34px; height: 20px; border-radius: 10px; background: var(--border); transition: background .15s; }
+  #theme .track::after { content: ""; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: var(--panel); transition: transform .15s; }
+  #theme[aria-checked="true"] .track { background: var(--text); }
+  #theme[aria-checked="true"] .track::after { transform: translateX(14px); }
   li button { width: 100%; text-align: left; padding: 6px 8px; border: 0; border-radius: 6px; background: none; cursor: pointer; }
   li button:hover { background: var(--hover); }
   li button[aria-current="true"] { background: var(--selected); font-weight: 600; }
@@ -40,7 +60,7 @@
   #status.stopped { color: var(--red); }
   form { display: flex; gap: 12px; align-items: center; }
   form label { color: var(--muted); }
-  form input { margin-left: 4px; padding: 3px 6px; border: 1px solid var(--border); border-radius: 6px; background: #fff; }
+  form input { margin-left: 4px; padding: 3px 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--input); }
   form input[type="number"] { width: 80px; }
   form button { padding: 4px 14px; border: 0; border-radius: 6px; background: var(--text); color: var(--base); cursor: pointer; }
 
@@ -58,6 +78,7 @@
     <button id="refresh" type="button" aria-label="Refresh containers">↻</button>
   </header>
   <ul id="containers"></ul>
+  <button id="theme" type="button" role="switch" aria-checked="false"><span class="track"></span>Dark theme</button>
 </aside>
 <main>
   <header class="toolbar">
@@ -186,6 +207,18 @@
 
   document.getElementById("filters").onsubmit = (e) => { e.preventDefault(); openStream(); };
   document.getElementById("refresh").onclick = loadContainers;
+
+  const themeButton = document.getElementById("theme");
+  function showTheme() {
+    themeButton.setAttribute("aria-checked", String(document.documentElement.dataset.theme === "dark"));
+  }
+  themeButton.onclick = () => {
+    const theme = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+    document.documentElement.dataset.theme = theme;
+    localStorage.setItem("theme", theme);
+    showTheme();
+  };
+  showTheme();
 
   loadContainers().then(openStream);
 </script>
