@@ -5,24 +5,50 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>gozzle</title>
 <style>
+  :root {
+    --base: #f8efe3;
+    --panel: #fffaf3;
+    --border: #e8dccb;
+    --hover: #f3e7d6;
+    --selected: #eedfc9;
+    --text: #2b2420;
+    --muted: #8a7b6b;
+    --green: #15803d;
+    --red: #b91c1c;
+  }
   * { box-sizing: border-box; }
-  body { margin: 0; height: 100vh; display: flex; gap: 12px; padding: 12px; font: 14px system-ui, sans-serif; background: #f4f4f5; color: #18181b; }
-  aside, main { background: #fff; border: 1px solid #d4d4d8; border-radius: 10px; }
+  body { margin: 0; height: 100vh; display: flex; gap: 12px; padding: 12px; font: 14px system-ui, sans-serif; background: var(--base); color: var(--text); }
+  aside, main { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; }
+  button, input { font: inherit; color: inherit; }
+
   aside { width: 240px; padding: 12px; overflow-y: auto; }
   aside header { display: flex; justify-content: space-between; align-items: center; }
   h1 { font-size: 16px; margin: 0; }
+  #refresh { border: 1px solid var(--border); border-radius: 6px; background: none; padding: 2px 8px; cursor: pointer; }
+  #refresh:hover { background: var(--hover); }
   ul { list-style: none; margin: 12px 0 0; padding: 0; }
-  li button { width: 100%; text-align: left; padding: 6px 8px; border: 0; border-radius: 6px; background: none; font: inherit; cursor: pointer; }
-  li button:hover { background: #f4f4f5; }
-  li button[aria-current="true"] { background: #e4e4e7; font-weight: 600; }
-  li button.exited { color: #71717a; }
+  li button { width: 100%; text-align: left; padding: 6px 8px; border: 0; border-radius: 6px; background: none; cursor: pointer; }
+  li button:hover { background: var(--hover); }
+  li button[aria-current="true"] { background: var(--selected); font-weight: 600; }
+  li button.exited { color: var(--muted); }
+
   main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
-  form { display: flex; gap: 12px; align-items: center; padding: 10px 12px; border-bottom: 1px solid #e4e4e7; }
+  .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 10px 12px; border-bottom: 1px solid var(--border); }
+  .current { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+  #name { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #status.running { color: var(--green); }
+  #status.stopped { color: var(--red); }
+  form { display: flex; gap: 12px; align-items: center; }
+  form label { color: var(--muted); }
+  form input { margin-left: 4px; padding: 3px 6px; border: 1px solid var(--border); border-radius: 6px; background: #fff; }
   form input[type="number"] { width: 80px; }
-  #status { margin-left: auto; color: #71717a; }
-  #logs { flex: 1; overflow: auto; margin: 0; padding: 10px 12px; font: 12px/1.5 ui-monospace, monospace; white-space: pre-wrap; word-break: break-all; }
-  #logs time { color: #71717a; margin-right: 8px; }
-  #logs .stderr { color: #b91c1c; }
+  form button { padding: 4px 14px; border: 0; border-radius: 6px; background: var(--text); color: var(--base); cursor: pointer; }
+
+  #logs { flex: 1; overflow: auto; padding: 10px 12px; display: grid; grid-template-columns: max-content max-content 1fr; column-gap: 14px; align-content: start; font: 12px/1.6 ui-monospace, monospace; }
+  #logs > div { display: contents; }
+  #logs .time, #logs .stream { color: var(--muted); white-space: nowrap; }
+  #logs .message { white-space: pre-wrap; overflow-wrap: anywhere; }
+  #logs .stderr .stream, #logs .stderr .message { color: var(--red); }
 </style>
 </head>
 <body>
@@ -34,20 +60,27 @@
   <ul id="containers"></ul>
 </aside>
 <main>
-  <form id="filters">
-    <label>Tail <input id="tail" name="tail" type="number" min="0" placeholder="100"></label>
-    <label>Since <input id="since" name="since" type="datetime-local" step="1"></label>
-    <button type="submit">Apply</button>
-    <span id="status" role="status"></span>
-  </form>
-  <pre id="logs" role="log" aria-label="Logs"></pre>
+  <header class="toolbar">
+    <div class="current">
+      <strong id="name"></strong>
+      <span id="status" role="status"></span>
+    </div>
+    <form id="filters">
+      <label>Tail <input id="tail" name="tail" type="number" min="0" placeholder="100"></label>
+      <label>Since <input id="since" name="since" type="datetime-local" step="1"></label>
+      <button type="submit">Apply</button>
+    </form>
+  </header>
+  <div id="logs" role="log" aria-label="Logs"></div>
 </main>
 <script>
   const maxLines = 5000;
   const params = new URLSearchParams(location.search);
+  const states = {};
   const els = {
     containers: document.getElementById("containers"),
     logs: document.getElementById("logs"),
+    name: document.getElementById("name"),
     status: document.getElementById("status"),
     tail: document.getElementById("tail"),
     since: document.getElementById("since"),
@@ -57,6 +90,11 @@
   els.tail.value = params.get("tail") ?? "";
   els.since.value = params.get("since") ?? "";
 
+  function setStatus(text, ok) {
+    els.status.textContent = text;
+    els.status.className = ok ? "running" : "stopped";
+  }
+
   async function loadContainers() {
     els.containers.replaceChildren();
     let list;
@@ -65,11 +103,12 @@
       if (!resp.ok) throw new Error(await resp.text());
       list = await resp.json();
     } catch (err) {
-      els.status.textContent = "Containers: " + err.message;
+      setStatus("containers: " + err.message, false);
       return;
     }
     for (const c of list) {
       const name = c.names[0].replace(/^\//, "");
+      states[name] = c.state;
       const button = document.createElement("button");
       button.type = "button";
       button.textContent = name;
@@ -97,34 +136,50 @@
     for (const b of els.containers.querySelectorAll("button")) {
       b.setAttribute("aria-current", String(b.dataset.name === name));
     }
+    els.name.textContent = name ?? "";
     if (!name) return;
 
     const q = new URLSearchParams();
     if (els.tail.value !== "") q.set("tail", els.tail.value);
     if (els.since.value !== "") q.set("since", Math.floor(new Date(els.since.value).getTime() / 1000));
 
-    els.status.textContent = "Streaming " + name;
+    const running = states[name] === "running";
+    setStatus(running ? "running" : "stopped", running);
     source = new EventSource("/api/containers/" + encodeURIComponent(name) + "/logs/stream?" + q);
     source.onmessage = (e) => appendLine(JSON.parse(e.data));
     source.addEventListener("end", () => {
       source.close();
-      els.status.textContent = name + " stopped";
+      setStatus("stopped", false);
     });
     source.onerror = () => {
       source.close();
-      els.status.textContent = "Disconnected from " + name;
+      setStatus("disconnected", false);
     };
+  }
+
+  function formatTime(iso) {
+    if (!iso) return "";
+    const d = new Date(iso);
+    const p = (n, w = 2) => String(n).padStart(w, "0");
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ` +
+      `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}.${p(d.getMilliseconds(), 3)}`;
+  }
+
+  function cell(tag, className, text) {
+    const el = document.createElement(tag);
+    el.className = className;
+    el.textContent = text;
+    return el;
   }
 
   function appendLine(line) {
     const atBottom = els.logs.scrollTop + els.logs.clientHeight >= els.logs.scrollHeight - 4;
-    const div = document.createElement("div");
-    div.className = line.stream;
-    const time = document.createElement("time");
+    const time = cell("time", "time", formatTime(line.time));
     time.dateTime = line.time;
-    time.textContent = line.time ? new Date(line.time).toLocaleTimeString() : "";
-    div.append(time, line.message);
-    els.logs.append(div);
+    const row = document.createElement("div");
+    row.className = line.stream;
+    row.append(time, cell("span", "stream", line.stream === "stderr" ? "err" : "out"), cell("span", "message", line.message));
+    els.logs.append(row);
     if (els.logs.childElementCount > maxLines) els.logs.firstElementChild.remove();
     if (atBottom) els.logs.scrollTop = els.logs.scrollHeight;
   }

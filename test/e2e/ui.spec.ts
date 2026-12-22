@@ -10,10 +10,23 @@ test("lists containers and streams the selected one's logs", async ({ page }) =>
 
   const logs = page.getByRole("log");
   await expect(page).toHaveURL(/container=web/);
-  await expect(page.getByRole("status")).toHaveText("Streaming web");
+  await expect(page.getByRole("main").locator("strong")).toHaveText("web");
+  await expect(page.getByRole("status")).toHaveText("running");
+  await expect(page.getByRole("status")).toHaveCSS("color", "rgb(21, 128, 61)");
   await expect(logs).toContainText("history 01");
-  await expect(logs.locator(".stderr")).toHaveText(/history 10$/);
+  await expect(logs.locator(".stderr .message")).toHaveText("history 10");
+  await expect(logs.locator(".stderr .stream")).toHaveText("err");
   await expect(logs).toContainText("live 1");
+});
+
+test("log columns line up", async ({ page }) => {
+  await page.goto("/?container=worker");
+
+  const messages = page.getByRole("log").locator(".message");
+  await expect(messages).toHaveCount(10);
+
+  const lefts = await messages.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().left));
+  expect(new Set(lefts).size).toBe(1);
 });
 
 test("tail and since reopen the stream with those query params", async ({ page }) => {
@@ -43,7 +56,8 @@ test("a stopped container's stream ends", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "worker" }).click();
 
-  await expect(page.getByRole("status")).toHaveText("worker stopped");
+  await expect(page.getByRole("status")).toHaveText("stopped");
+  await expect(page.getByRole("status")).toHaveCSS("color", "rgb(185, 28, 28)");
   await expect(page.getByRole("log")).toContainText("history 10");
 });
 
