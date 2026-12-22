@@ -83,3 +83,40 @@ test("theme toggle switches to dark and is remembered", async ({ page }) => {
   await expect(toggle).toHaveAttribute("aria-checked", "true");
   await expect(page.locator("body")).toHaveCSS("background-color", "rgb(0, 2, 15)");
 });
+
+test("tail above the server's maximum is refused", async ({ page }) => {
+  const streams: string[] = [];
+  page.on("request", (r) => { if (r.url().includes("/logs/stream")) streams.push(r.url()); });
+
+  await page.goto("/?container=web&tail=90000");
+  const tail = page.getByLabel("Tail");
+  await expect(tail).toHaveAttribute("max", "5000");
+  await expect(tail).toHaveAttribute("placeholder", "100");
+  expect(await tail.evaluate((el: HTMLInputElement) => el.validity.rangeOverflow)).toBe(true);
+
+  await tail.fill("90000");
+  await page.getByRole("button", { name: "Apply" }).click();
+  expect(streams).toEqual([]);
+
+  await tail.fill("5000");
+  const ok = page.waitForRequest(/tail=5000/);
+  await page.getByRole("button", { name: "Apply" }).click();
+  await ok;
+});
+
+test("5000 lines draw quickly and the page keeps at most 5000", async ({ page }) => {
+  await page.goto("/");
+
+  const ms = await page.evaluate(async () => {
+    const started = performance.now();
+    for (let i = 0; i < 6000; i++) {
+      (window as any).appendLine({ stream: "stdout", time: new Date().toISOString(), message: "line " + i });
+    }
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    return performance.now() - started;
+  });
+
+  expect(ms).toBeLessThan(3000);
+  await expect(page.getByRole("log").locator(".message")).toHaveCount(5000);
+  await expect(page.getByRole("log").locator(".message").first()).toHaveText("line 1000");
+});

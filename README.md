@@ -84,7 +84,7 @@ Settings come from the environment or `.env` (see `.env.example`).
 | `GOZZLE_GRACEFUL_SHUTDOWN_TIMEOUT_SECONDS` | `15` | How long shutdown waits for requests |
 | `GOZZLE_DOCKER_SOCKET` | `/var/run/docker.sock` | Docker Engine socket |
 | `GOZZLE_LOG_TAIL_DEFAULT` | `100` | History lines when `tail` is not given |
-| `GOZZLE_LOG_TAIL_MAX` | `5000` | Larger `tail` values are lowered to this |
+| `GOZZLE_LOG_TAIL_MAX` | `5000` | Largest `tail`: the API lowers larger values, the page refuses them and keeps at most this many lines |
 
 ## API
 

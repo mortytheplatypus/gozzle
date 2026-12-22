@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>gozzle</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230F172A'/%3E%3Crect x='2' y='2' width='60' height='60' rx='12' fill='none' stroke='%2300ADD8' stroke-width='3' opacity='0.35'/%3E%3Ccircle cx='15' cy='14' r='2.5' fill='%23475569'/%3E%3Ccircle cx='24' cy='14' r='2.5' fill='%23475569'/%3E%3Ccircle cx='33' cy='14' r='2.5' fill='%23475569'/%3E%3Crect x='12' y='25' width='26' height='4' rx='2' fill='%2300ADD8'/%3E%3Crect x='12' y='34' width='38' height='4' rx='2' fill='%23E2E8F0'/%3E%3Crect x='12' y='43' width='20' height='4' rx='2' fill='%2394A3B8'/%3E%3Crect x='36' y='43' width='8' height='4' rx='1.5' fill='%2300ADD8'/%3E%3C/svg%3E">
 <script>document.documentElement.dataset.theme = localStorage.getItem("theme") ?? "light";</script>
 <style>
   :root {
@@ -64,10 +65,12 @@
   form input[type="number"] { width: 80px; }
   form button { padding: 4px 14px; border: 0; border-radius: 6px; background: var(--text); color: var(--base); cursor: pointer; }
 
-  #logs { flex: 1; overflow: auto; padding: 10px 12px; display: grid; grid-template-columns: max-content max-content 1fr; column-gap: 14px; align-content: start; font: 12px/1.6 ui-monospace, monospace; }
-  #logs > div { display: contents; }
+  #logs { flex: 1; overflow: auto; padding: 10px 12px; font: 12px/1.6 ui-monospace, monospace; }
+  #logs > div { display: flex; gap: 14px; }
+  #logs .time { flex: 0 0 23ch; }
+  #logs .stream { flex: 0 0 3ch; }
   #logs .time, #logs .stream { color: var(--muted); white-space: nowrap; }
-  #logs .message { white-space: pre-wrap; overflow-wrap: anywhere; }
+  #logs .message { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
   #logs .stderr .stream, #logs .stderr .message { color: var(--red); }
 </style>
 </head>
@@ -87,7 +90,7 @@
       <span id="status" role="status"></span>
     </div>
     <form id="filters">
-      <label>Tail <input id="tail" name="tail" type="number" min="0" placeholder="100"></label>
+      <label>Tail <input id="tail" name="tail" type="number" min="0" max="{{TAIL_MAX}}" placeholder="{{TAIL_DEFAULT}}"></label>
       <label>Since <input id="since" name="since" type="datetime-local" step="1"></label>
       <button type="submit">Apply</button>
     </form>
@@ -95,7 +98,6 @@
   <div id="logs" role="log" aria-label="Logs"></div>
 </main>
 <script>
-  const maxLines = 5000;
   const params = new URLSearchParams(location.search);
   const states = {};
   const els = {
@@ -106,7 +108,10 @@
     tail: document.getElementById("tail"),
     since: document.getElementById("since"),
   };
+  const filters = document.getElementById("filters");
+  const maxLines = Number(els.tail.max);
   let source = null;
+  let pending = [];
 
   els.tail.value = params.get("tail") ?? "";
   els.since.value = params.get("since") ?? "";
@@ -145,8 +150,10 @@
   }
 
   function openStream() {
+    if (!filters.reportValidity()) return;
     if (source) source.close();
     els.logs.replaceChildren();
+    pending = [];
 
     params.set("tail", els.tail.value);
     params.set("since", els.since.value);
@@ -194,18 +201,29 @@
   }
 
   function appendLine(line) {
+    pending.push(line);
+    if (pending.length > maxLines) pending.splice(0, pending.length - maxLines);
+    if (pending.length === 1) requestAnimationFrame(flushLines);
+  }
+
+  function flushLines() {
     const atBottom = els.logs.scrollTop + els.logs.clientHeight >= els.logs.scrollHeight - 4;
-    const time = cell("time", "time", formatTime(line.time));
-    time.dateTime = line.time;
-    const row = document.createElement("div");
-    row.className = line.stream;
-    row.append(time, cell("span", "stream", line.stream === "stderr" ? "err" : "out"), cell("span", "message", line.message));
-    els.logs.append(row);
-    if (els.logs.childElementCount > maxLines) els.logs.firstElementChild.remove();
+    const rows = document.createDocumentFragment();
+    for (const line of pending) {
+      const time = cell("time", "time", formatTime(line.time));
+      time.dateTime = line.time;
+      const row = document.createElement("div");
+      row.className = line.stream;
+      row.append(time, cell("span", "stream", line.stream === "stderr" ? "err" : "out"), cell("span", "message", line.message));
+      rows.append(row);
+    }
+    pending = [];
+    els.logs.append(rows);
+    for (let extra = els.logs.childElementCount - maxLines; extra > 0; extra--) els.logs.firstElementChild.remove();
     if (atBottom) els.logs.scrollTop = els.logs.scrollHeight;
   }
 
-  document.getElementById("filters").onsubmit = (e) => { e.preventDefault(); openStream(); };
+  filters.onsubmit = (e) => { e.preventDefault(); openStream(); };
   document.getElementById("refresh").onclick = loadContainers;
 
   const themeButton = document.getElementById("theme");
