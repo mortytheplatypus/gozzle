@@ -69,6 +69,31 @@ func TestHealth(t *testing.T) {
 	}
 }
 
+func TestIndex(t *testing.T) {
+
+	_, base := start(t, nil)
+
+	resp, err := http.Get(base + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != "text/html; charset=utf-8" || !strings.Contains(string(body), "<title>gozzle</title>") {
+		t.Fatalf("status %d, content-type %q", resp.StatusCode, resp.Header.Get("Content-Type"))
+	}
+
+	resp, err = http.Get(base + "/nope")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("/nope: status %d, want 404", resp.StatusCode)
+	}
+}
+
 func TestShutdownEndsOpenStreams(t *testing.T) {
 
 	s, base := start(t, func(w http.ResponseWriter, r *http.Request) {

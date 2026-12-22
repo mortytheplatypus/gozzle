@@ -1,0 +1,104 @@
+// Command fakedocker serves canned Docker Engine API responses on a unix socket for the Playwright tests.
+// "web" is running: its log stream sends history, then a live line every 300 ms.
+// "worker" has exited: its log stream sends history, then ends.
+package main
+
+import (
+	"encoding/binary"
+	"flag"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"strconv"
+	"time"
+)
+
+var history = []string{
+	"history 01", "history 02", "history 03", "history 04", "history 05 <b>not bold</b>",
+	"history 06", "history 07", "history 08", "history 09", "history 10",
+}
+
+func main() {
+
+	socket := flag.String("socket", "", "unix socket path to listen on")
+	flag.Parse()
+
+	os.Remove(*socket)
+	l, err := net.Listen("unix", *socket)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /containers/json", func(w http.ResponseWriter, _ *http.Request) {
+		io.WriteString(w, `[
+			{"Id":"aaa111","Names":["/web"],"Image":"nginx","State":"running","Status":"Up 1 minute","Created":1700000000},
+			{"Id":"bbb222","Names":["/worker"],"Image":"alpine","State":"exited","Status":"Exited (0) 1 minute ago","Created":1700000000}
+		]`)
+	})
+	mux.HandleFunc("GET /containers/{id}/json", func(w http.ResponseWriter, r *http.Request) {
+		if !known(r.PathValue("id")) {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		io.WriteString(w, `{"Config":{"Tty":false}}`)
+	})
+	mux.HandleFunc("GET /containers/{id}/logs", logs)
+
+	log.Fatal(http.Serve(l, mux))
+}
+
+func known(id string) bool {
+	return id == "web" || id == "worker"
+}
+
+func logs(w http.ResponseWriter, r *http.Request) {
+
+	id := r.PathValue("id")
+	if !known(id) {
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+
+	tail, err := strconv.Atoi(r.URL.Query().Get("tail"))
+	if err != nil || tail > len(history) {
+		tail = len(history)
+	}
+
+	for i, msg := range history[len(history)-tail:] {
+		stream := byte(1)
+		if i == tail-1 {
+			stream = 2
+		}
+		writeFrame(w, stream, msg)
+	}
+	w.(http.Flusher).Flush()
+
+	if id == "worker" {
+		return
+	}
+
+	for n := 1; ; n++ {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-time.After(300 * time.Millisecond):
+			writeFrame(w, 1, fmt.Sprintf("live %d", n))
+			w.(http.Flusher).Flush()
+		}
+	}
+}
+
+func writeFrame(w io.Writer, stream byte, msg string) {
+
+	payload := time.Now().UTC().Format(time.RFC3339Nano) + " " + msg + "\n"
+
+	header := make([]byte, 8)
+	header[0] = stream
+	binary.BigEndian.PutUint32(header[4:], uint32(len(payload)))
+
+	w.Write(append(header, payload...))
+}

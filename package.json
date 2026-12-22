@@ -1,0 +1,11 @@
+{
+  "private": true,
+  "scripts": {
+    "test": "npm run test:go && npm run test:e2e",
+    "test:go": "test -z \"$(gofmt -l .)\" && go vet ./... && go test -race ./...",
+    "test:e2e": "playwright test -c test/playwright.config.ts"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1"
+  }
+}

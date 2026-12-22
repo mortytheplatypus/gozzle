@@ -1,0 +1,56 @@
+import { test, expect } from "@playwright/test";
+
+test("lists containers and streams the selected one's logs", async ({ page }) => {
+  await page.goto("/");
+
+  const containers = page.getByRole("list");
+  await expect(containers.getByRole("button")).toHaveText(["web", "worker"]);
+
+  await containers.getByRole("button", { name: "web" }).click();
+
+  const logs = page.getByRole("log");
+  await expect(page).toHaveURL(/container=web/);
+  await expect(page.getByRole("status")).toHaveText("Streaming web");
+  await expect(logs).toContainText("history 01");
+  await expect(logs.locator(".stderr")).toHaveText(/history 10$/);
+  await expect(logs).toContainText("live 1");
+});
+
+test("tail and since reopen the stream with those query params", async ({ page }) => {
+  await page.goto("/?container=web&tail=2");
+
+  const logs = page.getByRole("log");
+  await expect(page.getByRole("button", { name: "web" })).toHaveAttribute("aria-current", "true");
+  await expect(logs).toContainText("history 09");
+  await expect(logs).not.toContainText("history 08");
+
+  await page.getByLabel("Tail").fill("4");
+  const tailRequest = page.waitForRequest(/\/logs\/stream\?tail=4$/);
+  await page.getByRole("button", { name: "Apply" }).click();
+  await tailRequest;
+  await expect(page).toHaveURL(/tail=4/);
+  await expect(logs).toContainText("history 07");
+  await expect(logs).not.toContainText("history 06");
+
+  await page.getByLabel("Since").fill("2026-12-22T10:00:00");
+  const sinceRequest = page.waitForRequest(/\/logs\/stream\?.*since=/);
+  await page.getByRole("button", { name: "Apply" }).click();
+  const since = new URL((await sinceRequest).url()).searchParams.get("since");
+  expect(since).toBe(String(Date.parse("2026-12-22T10:00:00Z") / 1000));
+});
+
+test("a stopped container's stream ends", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "worker" }).click();
+
+  await expect(page.getByRole("status")).toHaveText("worker stopped");
+  await expect(page.getByRole("log")).toContainText("history 10");
+});
+
+test("log text is shown as text, not HTML", async ({ page }) => {
+  await page.goto("/?container=worker");
+
+  const logs = page.getByRole("log");
+  await expect(logs).toContainText("history 05 <b>not bold</b>");
+  await expect(logs.locator("b")).toHaveCount(0);
+});

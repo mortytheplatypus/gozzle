@@ -1,6 +1,6 @@
 # gozzle
 
-Lists the containers on a Docker host and streams their logs over SSE. Gozzle stores nothing: it
+Lists the containers on a Docker host and streams their logs over SSE, with a web page to browse them. Gozzle stores nothing: it
 reads from the Docker Engine API on `/var/run/docker.sock`.
 
 ## How it's built
@@ -13,8 +13,9 @@ client ── HTTP/SSE ──▶ gozzle ── HTTP over unix socket ──▶ d
 |---|---|
 | `cmd/gozzle` | Entry point, graceful shutdown |
 | `internal/config` | Settings from the environment and `.env` |
-| `internal/server` | Routes; shutdown ends open streams |
+| `internal/server` | Routes, the web page (`index.html`); shutdown ends open streams |
 | `internal/docker` | Socket client, log stream parser, HTTP handlers |
+| `test` | Playwright tests and the fake Docker they run against |
 
 | Gozzle | Docker Engine API |
 |---|---|
@@ -42,13 +43,36 @@ go build -o gozzle ./cmd/gozzle
 sudo ./gozzle
 ```
 
+Open <http://127.0.0.1:9090>, pick a container, and set `Tail` / `Since` to filter. The selection and
+filters are kept in the page URL.
+
 ## Test
 
-```bash
-gofmt -l . && go vet ./... && go test -race ./...
+Go unit tests sit next to the code (`*_test.go`). UI tests are in `test/`:
+
+```
+test/
+├── playwright.config.ts   # starts the fake Docker and gozzle on 127.0.0.1:9191
+└── e2e/
+    ├── ui.spec.ts         # Playwright tests
+    └── fakedocker/        # fake Docker Engine API on a unix socket
 ```
 
-Tests use a fake Docker on a unix socket; no Docker daemon is needed.
+Both use a fake Docker; no Docker daemon is needed. One-time setup for the UI tests:
+
+```bash
+npm install
+npx playwright install --only-shell chromium
+```
+
+| Command | Runs |
+|---|---|
+| `npm test` | Everything below, Go first |
+| `npm run test:go` | `gofmt` check, `go vet`, `go test -race ./...` |
+| `npm run test:e2e` | Playwright tests, headless |
+| `go test -race ./internal/docker/` | One Go package |
+| `npm run test:e2e -- -g "tail and since"` | Playwright tests whose name matches |
+| `npm run test:e2e -- --ui` | Playwright's window: pick tests, watch each step |
 
 ## Configuration
 
@@ -66,6 +90,7 @@ Settings come from the environment or `.env` (see `.env.example`).
 
 | Method | Path | Who may call it | What it does |
 |---|---|---|---|
+| `GET` | `/` | Anyone | Web page |
 | `GET` | `/api/health` | Anyone | `{"status":"ok"}` |
 | `GET` | `/api/containers` | Anyone | All containers, running or stopped |
 | `GET` | `/api/containers/{id}/logs/stream` | Anyone | Last `tail` lines, then new ones, as SSE |

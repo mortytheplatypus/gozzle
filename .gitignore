@@ -43,3 +43,8 @@ go.work.sum
 # OS files
 .DS_Store
 Thumbs.db
+
+# Playwright
+node_modules/
+test-results/
+playwright-report/

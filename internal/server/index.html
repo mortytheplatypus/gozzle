@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gozzle</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100vh; display: flex; gap: 12px; padding: 12px; font: 14px system-ui, sans-serif; background: #f4f4f5; color: #18181b; }
+  aside, main { background: #fff; border: 1px solid #d4d4d8; border-radius: 10px; }
+  aside { width: 240px; padding: 12px; overflow-y: auto; }
+  aside header { display: flex; justify-content: space-between; align-items: center; }
+  h1 { font-size: 16px; margin: 0; }
+  ul { list-style: none; margin: 12px 0 0; padding: 0; }
+  li button { width: 100%; text-align: left; padding: 6px 8px; border: 0; border-radius: 6px; background: none; font: inherit; cursor: pointer; }
+  li button:hover { background: #f4f4f5; }
+  li button[aria-current="true"] { background: #e4e4e7; font-weight: 600; }
+  li button.exited { color: #71717a; }
+  main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  form { display: flex; gap: 12px; align-items: center; padding: 10px 12px; border-bottom: 1px solid #e4e4e7; }
+  form input[type="number"] { width: 80px; }
+  #status { margin-left: auto; color: #71717a; }
+  #logs { flex: 1; overflow: auto; margin: 0; padding: 10px 12px; font: 12px/1.5 ui-monospace, monospace; white-space: pre-wrap; word-break: break-all; }
+  #logs time { color: #71717a; margin-right: 8px; }
+  #logs .stderr { color: #b91c1c; }
+</style>
+</head>
+<body>
+<aside>
+  <header>
+    <h1>Containers</h1>
+    <button id="refresh" type="button" aria-label="Refresh containers">↻</button>
+  </header>
+  <ul id="containers"></ul>
+</aside>
+<main>
+  <form id="filters">
+    <label>Tail <input id="tail" name="tail" type="number" min="0" placeholder="100"></label>
+    <label>Since <input id="since" name="since" type="datetime-local" step="1"></label>
+    <button type="submit">Apply</button>
+    <span id="status" role="status"></span>
+  </form>
+  <pre id="logs" role="log" aria-label="Logs"></pre>
+</main>
+<script>
+  const maxLines = 5000;
+  const params = new URLSearchParams(location.search);
+  const els = {
+    containers: document.getElementById("containers"),
+    logs: document.getElementById("logs"),
+    status: document.getElementById("status"),
+    tail: document.getElementById("tail"),
+    since: document.getElementById("since"),
+  };
+  let source = null;
+
+  els.tail.value = params.get("tail") ?? "";
+  els.since.value = params.get("since") ?? "";
+
+  async function loadContainers() {
+    els.containers.replaceChildren();
+    let list;
+    try {
+      const resp = await fetch("/api/containers");
+      if (!resp.ok) throw new Error(await resp.text());
+      list = await resp.json();
+    } catch (err) {
+      els.status.textContent = "Containers: " + err.message;
+      return;
+    }
+    for (const c of list) {
+      const name = c.names[0].replace(/^\//, "");
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = name;
+      button.title = c.image + " · " + c.status;
+      button.dataset.name = name;
+      if (c.state !== "running") button.classList.add("exited");
+      button.setAttribute("aria-current", String(name === params.get("container")));
+      button.onclick = () => { params.set("container", name); openStream(); };
+      const li = document.createElement("li");
+      li.append(button);
+      els.containers.append(li);
+    }
+  }
+
+  function openStream() {
+    if (source) source.close();
+    els.logs.replaceChildren();
+
+    params.set("tail", els.tail.value);
+    params.set("since", els.since.value);
+    for (const [k, v] of [...params]) if (v === "") params.delete(k);
+    history.replaceState(null, "", "?" + params);
+
+    const name = params.get("container");
+    for (const b of els.containers.querySelectorAll("button")) {
+      b.setAttribute("aria-current", String(b.dataset.name === name));
+    }
+    if (!name) return;
+
+    const q = new URLSearchParams();
+    if (els.tail.value !== "") q.set("tail", els.tail.value);
+    if (els.since.value !== "") q.set("since", Math.floor(new Date(els.since.value).getTime() / 1000));
+
+    els.status.textContent = "Streaming " + name;
+    source = new EventSource("/api/containers/" + encodeURIComponent(name) + "/logs/stream?" + q);
+    source.onmessage = (e) => appendLine(JSON.parse(e.data));
+    source.addEventListener("end", () => {
+      source.close();
+      els.status.textContent = name + " stopped";
+    });
+    source.onerror = () => {
+      source.close();
+      els.status.textContent = "Disconnected from " + name;
+    };
+  }
+
+  function appendLine(line) {
+    const atBottom = els.logs.scrollTop + els.logs.clientHeight >= els.logs.scrollHeight - 4;
+    const div = document.createElement("div");
+    div.className = line.stream;
+    const time = document.createElement("time");
+    time.dateTime = line.time;
+    time.textContent = line.time ? new Date(line.time).toLocaleTimeString() : "";
+    div.append(time, line.message);
+    els.logs.append(div);
+    if (els.logs.childElementCount > maxLines) els.logs.firstElementChild.remove();
+    if (atBottom) els.logs.scrollTop = els.logs.scrollHeight;
+  }
+
+  document.getElementById("filters").onsubmit = (e) => { e.preventDefault(); openStream(); };
+  document.getElementById("refresh").onclick = loadContainers;
+
+  loadContainers().then(openStream);
+</script>
+</body>
+</html>

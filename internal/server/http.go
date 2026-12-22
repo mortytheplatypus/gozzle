@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	_ "embed"
 	"encoding/json"
 	"net"
 	"net/http"
@@ -9,6 +10,9 @@ import (
 	"github.com/mortytheplatypus/gozzle/internal/config"
 	"github.com/mortytheplatypus/gozzle/internal/docker"
 )
+
+//go:embed index.html
+var indexHTML []byte
 
 type Server struct {
 	http *http.Server
@@ -20,6 +24,7 @@ func New(cfg *config.Config) (*Server, error) {
 
 	mux := http.NewServeMux()
 
+	mux.HandleFunc("GET /{$}", index)
 	mux.HandleFunc("GET /api/health", health)
 	mux.HandleFunc("GET /api/containers", containers.Containers)
 	mux.HandleFunc("GET /api/containers/{id}/logs/stream", containers.Stream)
@@ -45,6 +50,12 @@ func (s *Server) ListenAndServe() error {
 // and waits for in-flight requests to finish.
 func (s *Server) Shutdown(ctx context.Context) error {
 	return s.http.Shutdown(ctx)
+}
+
+func index(w http.ResponseWriter, _ *http.Request) {
+
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Write(indexHTML)
 }
 
 func health(w http.ResponseWriter, _ *http.Request) {
