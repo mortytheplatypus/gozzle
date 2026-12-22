@@ -18,8 +18,8 @@ func main() {
 
 	cfg := config.Load()
 
-	log.Printf("config: listen=%s wal-dir=%s services-file=%s ingest-queue=%d wal-max-bytes=%d retention-days=%d",
-		cfg.ListenAddr, cfg.WALDir, cfg.ServicesFile, cfg.IngestQueue, cfg.WALMaxBytes, cfg.RetentionDays)
+	log.Printf("config: listen=%s graceful-shutdown-timeout=%ds",
+		cfg.ListenAddr, cfg.GracefulShutdownTimeoutSeconds)
 
 	srv, err := server.New(cfg)
 	if err != nil {
@@ -43,10 +43,6 @@ func main() {
 
 	if err := srv.Shutdown(ctx); err != nil {
 		log.Printf("server: shutdown: %v", err)
-	}
-
-	if err := srv.Close(); err != nil {
-		log.Printf("server: close: %v", err)
 	}
 
 	log.Printf("server: stopped")

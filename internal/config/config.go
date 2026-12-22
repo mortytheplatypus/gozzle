@@ -9,22 +9,12 @@ import (
 )
 
 const (
-	defaultListenAddr                     = ":8080"
-	defaultWALDir                         = "./data/wal"
-	defaultServicesFile                   = "services.json"
-	defaultIngestQueue                    = 256
-	defaultWALMaxBytes                    = 20 * 1024 * 1024 // 20 MiB
-	defaultRetentionDays                  = 3
+	defaultListenAddr                     = "127.0.0.1:9090"
 	defaultGracefulShutdownTimeoutSeconds = 15
 )
 
 type Config struct {
 	ListenAddr                     string
-	WALDir                         string
-	ServicesFile                   string
-	IngestQueue                    int
-	WALMaxBytes                    int
-	RetentionDays                  int
 	GracefulShutdownTimeoutSeconds int
 }
 
@@ -34,11 +24,6 @@ func Load() *Config {
 
 	return &Config{
 		ListenAddr:                     envOrDefault("GOZZLE_LISTEN", defaultListenAddr),
-		WALDir:                         envOrDefault("GOZZLE_WAL_DIR", defaultWALDir),
-		ServicesFile:                   envOrDefault("GOZZLE_SERVICES_FILE", defaultServicesFile),
-		IngestQueue:                    envIntOrDefault("GOZZLE_INGEST_QUEUE", defaultIngestQueue),
-		WALMaxBytes:                    envIntOrDefault("GOZZLE_WAL_MAX_BYTES", defaultWALMaxBytes),
-		RetentionDays:                  envIntOrDefault("GOZZLE_RETENTION_DAYS", defaultRetentionDays),
 		GracefulShutdownTimeoutSeconds: envIntOrDefault("GOZZLE_GRACEFUL_SHUTDOWN_TIMEOUT_SECONDS", defaultGracefulShutdownTimeoutSeconds),
 	}
 }
