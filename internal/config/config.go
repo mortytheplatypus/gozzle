@@ -11,11 +11,17 @@ import (
 const (
 	defaultListenAddr                     = "127.0.0.1:9090"
 	defaultGracefulShutdownTimeoutSeconds = 15
+	defaultDockerSocket                   = "/var/run/docker.sock"
+	defaultLogTailDefault                 = 100
+	defaultLogTailMax                     = 5000
 )
 
 type Config struct {
 	ListenAddr                     string
 	GracefulShutdownTimeoutSeconds int
+	DockerSocket                   string
+	LogTailDefault                 int
+	LogTailMax                     int
 }
 
 func Load() *Config {
@@ -25,6 +31,9 @@ func Load() *Config {
 	return &Config{
 		ListenAddr:                     envOrDefault("GOZZLE_LISTEN", defaultListenAddr),
 		GracefulShutdownTimeoutSeconds: envIntOrDefault("GOZZLE_GRACEFUL_SHUTDOWN_TIMEOUT_SECONDS", defaultGracefulShutdownTimeoutSeconds),
+		DockerSocket:                   envOrDefault("GOZZLE_DOCKER_SOCKET", defaultDockerSocket),
+		LogTailDefault:                 envIntOrDefault("GOZZLE_LOG_TAIL_DEFAULT", defaultLogTailDefault),
+		LogTailMax:                     envIntOrDefault("GOZZLE_LOG_TAIL_MAX", defaultLogTailMax),
 	}
 }
 

@@ -1,0 +1,105 @@
+package server
+
+import (
+	"bufio"
+	"context"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/mortytheplatypus/gozzle/internal/config"
+)
+
+// start serves a gozzle Server on a free localhost port, with a fake Docker on a unix socket.
+func start(t *testing.T, docker http.HandlerFunc) (*Server, string) {
+
+	t.Helper()
+
+	dir, err := os.MkdirTemp("", "gz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+
+	sock := filepath.Join(dir, "docker.sock")
+	dl, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake := httptest.NewUnstartedServer(docker)
+	fake.Listener.Close()
+	fake.Listener = dl
+	fake.Start()
+	t.Cleanup(fake.Close)
+
+	s, err := New(&config.Config{DockerSocket: sock, LogTailDefault: 100, LogTailMax: 5000})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go s.http.Serve(l)
+	t.Cleanup(func() { s.http.Close() })
+
+	return s, "http://" + l.Addr().String()
+}
+
+func TestHealth(t *testing.T) {
+
+	_, base := start(t, nil)
+
+	resp, err := http.Get(base + "/api/health")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK || string(body) != `{"status":"ok"}`+"\n" {
+		t.Fatalf("status %d, body %q", resp.StatusCode, body)
+	}
+}
+
+func TestShutdownEndsOpenStreams(t *testing.T) {
+
+	s, base := start(t, func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/json") {
+			io.WriteString(w, `{"Config":{"Tty":true}}`)
+			return
+		}
+		io.WriteString(w, "t1 hi\n")
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+	})
+
+	resp, err := http.Get(base + "/api/containers/web/logs/stream")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+
+	line, err := bufio.NewReader(resp.Body).ReadString('\n')
+	if err != nil || !strings.HasPrefix(line, "data: ") {
+		t.Fatalf("first line %q, err %v", line, err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	started := time.Now()
+	if err := s.Shutdown(ctx); err != nil {
+		t.Fatalf("Shutdown: %v", err)
+	}
+	if took := time.Since(started); took > 2*time.Second {
+		t.Fatalf("Shutdown took %s with a stream open", took)
+	}
+}
