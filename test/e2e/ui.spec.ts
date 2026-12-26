@@ -218,6 +218,38 @@ test("one failing container is named while the others go on", async ({ page }) =
   await expect(page.getByRole("log")).toContainText("live 1");
 });
 
+test("search filters the loaded lines and new ones", async ({ page }) => {
+  await page.goto("/?container=web");
+  const log = page.getByRole("log");
+  const shown = log.locator(".message:visible");
+  await expect(log).toContainText("live 1");
+
+  const requests: string[] = [];
+  page.on("request", (r) => { if (r.url().includes("/logs/stream")) requests.push(r.url()); });
+  const search = page.getByRole("searchbox", { name: "Search" });
+
+  await search.fill("HISTORY 0");
+  await expect(shown).toHaveCount(9);
+  await expect(page.locator("#matches")).toHaveText(/^9 of \d+ lines$/);
+  await expect(log).toContainText("live 5"); // arrived, but stays hidden
+  await expect(shown).toHaveCount(9);
+
+  await search.fill("live 7");
+  await expect(shown).toHaveText(["live 7"]);
+
+  await search.fill("<b>");
+  await expect(shown).toHaveText(["history 05 <b>not bold</b>"]);
+  await search.press("Enter");
+  expect(requests).toEqual([]);
+
+  await page.getByRole("button", { name: "worker" }).click();
+  await expect(page.locator("#matches")).toHaveText("1 of 10 lines");
+
+  await search.fill("");
+  await expect(shown).toHaveCount(10);
+  await expect(page.locator("#matches")).toHaveText("");
+});
+
 test("log columns line up", async ({ page }) => {
   await page.goto("/?container=worker");
 
@@ -259,7 +291,7 @@ test("filters stay inside a narrow viewport", async ({ page }) => {
   await page.setViewportSize({ width: 520, height: 600 });
   await page.goto("/?container=web");
 
-  for (const control of [page.getByLabel("Tail"), page.getByLabel("Since"), page.getByRole("button", { name: "Apply" })]) {
+  for (const control of [page.getByLabel("Search"), page.getByLabel("Tail"), page.getByLabel("Since"), page.getByRole("button", { name: "Apply" })]) {
     const box = await control.boundingBox();
     expect(box!.x + box!.width).toBeLessThanOrEqual(520);
   }

@@ -64,13 +64,14 @@
   #status.running { color: var(--green); }
   #status.stopped { color: var(--red); }
   form { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
-  form label { color: var(--muted); }
-  form input, form select { margin-left: 4px; padding: 3px 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--input); }
+  .toolbar label, #matches { color: var(--muted); }
+  .toolbar input, .toolbar select { margin-left: 4px; padding: 3px 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--input); }
   form input[type="number"] { width: 80px; }
   form button { padding: 4px 14px; border: 0; border-radius: 6px; background: var(--text); color: var(--base); cursor: pointer; }
 
   #logs { flex: 1; overflow: auto; padding: 10px 12px; font: 12px/1.6 ui-monospace, monospace; }
   #logs > div { display: flex; gap: 14px; }
+  #logs > div[hidden] { display: none; }
   #logs .time { flex: 0 0 23ch; }
   #logs .stream { flex: 0 0 3ch; }
   #logs .container { flex: 0 0 16ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -94,6 +95,10 @@
     <div class="current">
       <strong id="name"></strong>
       <span id="status" role="status"></span>
+    </div>
+    <div>
+      <label>Search <input id="search" type="search" autocomplete="off"></label>
+      <span id="matches"></span>
     </div>
     <form id="filters">
       <label>Tail <input id="tail" name="tail" type="number" min="0" max="{{TAIL_MAX}}" placeholder="{{TAIL_DEFAULT}}"></label>
@@ -122,6 +127,8 @@
     logs: document.getElementById("logs"),
     name: document.getElementById("name"),
     status: document.getElementById("status"),
+    search: document.getElementById("search"),
+    matches: document.getElementById("matches"),
     tail: document.getElementById("tail"),
     since: document.getElementById("since"),
   };
@@ -248,8 +255,7 @@
   function openStream() {
     if (!filters.reportValidity()) return;
     disconnect();
-    els.logs.replaceChildren();
-    pending = [];
+    clearLogs();
 
     params.set("tail", els.tail.value);
     params.set("since", els.since.value);
@@ -285,8 +291,7 @@
 
     source = new EventSource("/api/logs/stream?" + q);
     source.onopen = () => {
-      els.logs.replaceChildren();
-      pending = [];
+      clearLogs();
       showState();
     };
     source.onmessage = (e) => appendLine(JSON.parse(e.data));
@@ -328,6 +333,33 @@
     return el;
   }
 
+  function clearLogs() {
+    els.logs.replaceChildren();
+    pending = [];
+    showMatchCount();
+  }
+
+  function isAtBottom() {
+    return els.logs.scrollTop + els.logs.clientHeight >= els.logs.scrollHeight - 4;
+  }
+
+  function hideUnmatched(rows) {
+    const query = els.search.value.toLowerCase();
+    for (const row of rows) row.hidden = !row.querySelector(".message").textContent.toLowerCase().includes(query);
+  }
+
+  function showMatchCount() {
+    els.matches.textContent = els.search.value === "" ? "" :
+      `${els.logs.querySelectorAll(":scope > :not([hidden])").length} of ${els.logs.childElementCount} lines`;
+  }
+
+  els.search.oninput = () => {
+    const atBottom = isAtBottom();
+    hideUnmatched(els.logs.children);
+    showMatchCount();
+    if (atBottom) els.logs.scrollTop = els.logs.scrollHeight;
+  };
+
   function appendLine(line) {
     // Docker's timestamps have a fixed width, so they sort as text. A line without one stays next to the line before it.
     line.key = lastKey = line.time || lastKey;
@@ -358,9 +390,10 @@
   }
 
   function flushLines() {
-    const atBottom = els.logs.scrollTop + els.logs.clientHeight >= els.logs.scrollHeight - 4;
+    const atBottom = isAtBottom();
     const merged = selected().length > 1;
     const rows = newestPending().map((line) => lineRow(line, merged));
+    hideUnmatched(rows);
     pending = [];
 
     if (merged) {
@@ -380,6 +413,7 @@
     }
 
     for (let extra = els.logs.childElementCount - maxLines; extra > 0; extra--) els.logs.firstElementChild.remove();
+    showMatchCount();
     if (atBottom) els.logs.scrollTop = els.logs.scrollHeight;
   }
 
