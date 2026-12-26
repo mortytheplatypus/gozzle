@@ -4,7 +4,7 @@ test("lists containers and streams the selected one's logs", async ({ page }) =>
   await page.goto("/");
 
   const containers = page.getByRole("list");
-  await expect(containers.getByRole("button")).toHaveText(["web", "worker"]);
+  await expect(containers.getByRole("button")).toHaveText(["web", "worker", "ccc333ccc333"]);
 
   await containers.getByRole("button", { name: "web" }).click();
 
@@ -17,6 +17,14 @@ test("lists containers and streams the selected one's logs", async ({ page }) =>
   await expect(logs.locator(".stderr .message")).toHaveText("history 10");
   await expect(logs.locator(".stderr .stream")).toHaveText("err");
   await expect(logs).toContainText("live 1");
+});
+
+test("a container without a name is listed by its short id", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "ccc333ccc333" }).click();
+
+  await expect(page).toHaveURL(/container=ccc333ccc333/);
+  await expect(page.getByRole("log")).toContainText("history 10");
 });
 
 test("log columns line up", async ({ page }) => {

@@ -144,7 +144,7 @@
       return;
     }
     for (const c of list) {
-      const name = c.names[0].replace(/^\//, "");
+      const name = c.names?.[0]?.replace(/^\//, "") ?? c.id.slice(0, 12);
       states[name] = c.state;
       const button = document.createElement("button");
       button.type = "button";

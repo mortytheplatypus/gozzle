@@ -1,6 +1,7 @@
 // Command fakedocker serves canned Docker Engine API responses on a unix socket for the Playwright tests.
 // "web" is running: its log stream sends history, then a live line every 300 ms.
 // "worker" is listed as running, but its log stream sends history, then ends, as if it stopped.
+// unnamedID has no name and is dead; its log stream also ends.
 package main
 
 import (
@@ -15,6 +16,8 @@ import (
 	"strconv"
 	"time"
 )
+
+const unnamedID = "ccc333ccc333ccc333ccc333ccc333ccc333ccc333ccc333ccc333ccc333cccc"
 
 var history = []string{
 	"history 01", "history 02", "history 03", "history 04", "history 05 <b>not bold</b>",
@@ -36,7 +39,8 @@ func main() {
 	mux.HandleFunc("GET /containers/json", func(w http.ResponseWriter, _ *http.Request) {
 		io.WriteString(w, `[
 			{"Id":"aaa111","Names":["/web"],"Image":"nginx","State":"running","Status":"Up 1 minute","Created":1700000000},
-			{"Id":"bbb222","Names":["/worker"],"Image":"alpine","State":"running","Status":"Up 1 minute","Created":1700000000}
+			{"Id":"bbb222","Names":["/worker"],"Image":"alpine","State":"running","Status":"Up 1 minute","Created":1700000000},
+			{"Id":"`+unnamedID+`","Names":null,"Image":"alpine","State":"dead","Status":"Dead","Created":1700000000}
 		]`)
 	})
 	mux.HandleFunc("GET /containers/{id}/json", func(w http.ResponseWriter, r *http.Request) {
@@ -54,7 +58,7 @@ func main() {
 }
 
 func known(id string) bool {
-	return id == "web" || id == "worker"
+	return id == "web" || id == "worker" || id == unnamedID[:12]
 }
 
 func logs(w http.ResponseWriter, r *http.Request) {
@@ -79,7 +83,7 @@ func logs(w http.ResponseWriter, r *http.Request) {
 	}
 	w.(http.Flusher).Flush()
 
-	if id == "worker" {
+	if id != "web" {
 		return
 	}
 
