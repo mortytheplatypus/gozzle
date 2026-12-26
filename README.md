@@ -1,5 +1,7 @@
 # gozzle
 
+[![CI](https://github.com/mortytheplatypus/gozzle/actions/workflows/ci.yml/badge.svg)](https://github.com/mortytheplatypus/gozzle/actions/workflows/ci.yml)
+
 Lists the containers on a Docker host and streams their logs over SSE, with a web page to browse them. Gozzle stores nothing: it
 reads from the Docker Engine API on `/var/run/docker.sock`.
 
