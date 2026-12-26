@@ -1,6 +1,6 @@
 // Command fakedocker serves canned Docker Engine API responses on a unix socket for the Playwright tests.
 // "web" is running: its log stream sends history, then a live line every 300 ms.
-// "worker" is listed as running, but its log stream sends history, then ends, as if it stopped.
+// "worker" has exited: its log stream sends history, then ends.
 // unnamedID has no name and is dead; its log stream also ends.
 package main
 
@@ -39,7 +39,7 @@ func main() {
 	mux.HandleFunc("GET /containers/json", func(w http.ResponseWriter, _ *http.Request) {
 		io.WriteString(w, `[
 			{"Id":"aaa111","Names":["/web"],"Image":"nginx","State":"running","Status":"Up 1 minute","Created":1700000000},
-			{"Id":"bbb222","Names":["/worker"],"Image":"alpine","State":"running","Status":"Up 1 minute","Created":1700000000},
+			{"Id":"bbb222","Names":["/worker"],"Image":"alpine","State":"exited","Status":"Exited (0) 1 minute ago","Created":1700000000},
 			{"Id":"`+unnamedID+`","Names":null,"Image":"alpine","State":"dead","Status":"Dead","Created":1700000000}
 		]`)
 	})

@@ -1,5 +1,11 @@
 import { test, expect } from "@playwright/test";
 
+const container = (name: string, state: string) =>
+  ({ id: name, names: ["/" + name], image: "nginx", state, status: state, created: 1700000000 });
+
+const line = (message: string) =>
+  `data: ${JSON.stringify({ container: "web", stream: "stdout", time: "2026-12-22T04:30:01.000000000Z", message })}\n\n`;
+
 test("lists containers and streams the selected one's logs", async ({ page }) => {
   await page.goto("/");
 
@@ -28,8 +34,6 @@ test("a container without a name is listed by its short id", async ({ page }) =>
 });
 
 test("the container list refreshes by itself", async ({ page }) => {
-  const container = (name: string, state: string) =>
-    ({ id: name, names: ["/" + name], image: "nginx", state, status: state, created: 1700000000 });
   let list: object[] | null = [container("web", "running"), container("worker", "running")];
   await page.route("/api/containers", (route) =>
     list ? route.fulfill({ json: list }) : route.fulfill({ status: 502, body: "Docker unavailable" }));
@@ -58,6 +62,91 @@ test("the container list refreshes by itself", async ({ page }) => {
   await expect(page.getByRole("alert")).toBeHidden();
 });
 
+test("a dropped stream reconnects, keeping its lines until then", async ({ page }) => {
+  // Ending a response without an "end" event is a dropped connection to the page.
+  const replies = [line("one") + line("two"), null, line("one") + line("two") + line("three") + "event: end\ndata: {}\n\n"];
+  const urls: string[] = [];
+  await page.route("/api/logs/stream?*", (route) => {
+    urls.push(route.request().url());
+    const body = replies[urls.length - 1];
+    return body === null ? route.abort() : route.fulfill({ contentType: "text/event-stream", body });
+  });
+
+  await page.clock.install();
+  await page.goto("/?container=web&tail=1");
+  const messages = page.getByRole("log").locator(".message");
+  await expect(page.getByRole("status")).toHaveText("reconnecting");
+  await page.clock.runFor(100);
+  await expect(messages).toHaveText(["one", "two"]);
+
+  await page.clock.runFor(3000);
+  await expect.poll(() => urls.length).toBe(2);
+  await expect(page.getByRole("status")).toHaveText("reconnecting");
+  await expect(messages).toHaveText(["one", "two"]);
+
+  await expect(async () => {
+    await page.clock.runFor(3000);
+    await expect(messages).toHaveText(["one", "two", "three"], { timeout: 200 });
+  }).toPass();
+  expect(urls.length).toBe(3);
+  expect(urls[2]).toContain("tail=2");
+});
+
+test("logs pick up again when a stopped container restarts", async ({ page }) => {
+  let state = "exited";
+  let streams = 0;
+  await page.route("/api/containers", (route) => route.fulfill({ json: [container("web", state)] }));
+  await page.route("/api/logs/stream?*", (route) => {
+    streams++;
+    const last = streams === 1 ? "" : line("restarted");
+    return route.fulfill({
+      contentType: "text/event-stream",
+      body: line("first") + last + 'event: stopped\ndata: {"container":"web"}\n\nevent: end\ndata: {}\n\n',
+    });
+  });
+
+  await page.clock.install();
+  await page.goto("/?container=web");
+  await expect(page.getByRole("status")).toHaveText("stopped");
+  await page.clock.runFor(100);
+  await expect(page.getByRole("log").locator(".message")).toHaveText(["first"]);
+
+  await page.clock.runFor(5000);
+  expect(streams).toBe(1);
+
+  state = "running";
+  await expect(async () => {
+    await page.clock.runFor(5000);
+    await expect(page.getByRole("log").locator(".message")).toHaveText(["first", "restarted"], { timeout: 200 });
+  }).toPass();
+});
+
+test("a log driver that can't be read is explained and not retried", async ({ page }) => {
+  let polls = 0;
+  let streams = 0;
+  await page.route("/api/containers", (route) => { polls++; return route.fulfill({ json: [container("web", "running")] }); });
+  await page.route("/api/logs/stream?*", (route) => {
+    streams++;
+    return route.fulfill({
+      contentType: "text/event-stream",
+      body: 'event: warning\ndata: {"container":"web","message":"logging driver does not support reading"}\n\nevent: end\ndata: {}\n\n',
+    });
+  });
+
+  await page.clock.install();
+  await page.goto("/?container=web");
+  await expect(page.getByRole("status")).toHaveText("logging driver does not support reading");
+
+  for (const n of [2, 3]) {
+    await expect(async () => {
+      await page.clock.runFor(5000);
+      expect(polls).toBeGreaterThanOrEqual(n);
+    }).toPass();
+  }
+  await expect(page.getByRole("status")).toHaveText("logging driver does not support reading");
+  expect(streams).toBe(1);
+});
+
 test("log columns line up", async ({ page }) => {
   await page.goto("/?container=worker");
 
@@ -77,7 +166,7 @@ test("tail and since reopen the stream with those query params", async ({ page }
   await expect(logs).not.toContainText("history 08");
 
   await page.getByLabel("Tail").fill("4");
-  const tailRequest = page.waitForRequest(/\/logs\/stream\?tail=4$/);
+  const tailRequest = page.waitForRequest(/\/logs\/stream\?container=web&tail=4$/);
   await page.getByRole("button", { name: "Apply" }).click();
   await tailRequest;
   await expect(page).toHaveURL(/tail=4/);
