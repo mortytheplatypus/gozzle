@@ -78,7 +78,8 @@ npx playwright install --only-shell chromium
 
 ## Configuration
 
-Settings come from the environment or `.env` (see `.env.example`).
+Settings come from the environment or `.env` (see `.env.example`). An invalid number is logged as a warning and the
+default is used.
 
 | Env | Default | What it does |
 |---|---|---|

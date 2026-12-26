@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/mortytheplatypus/gozzle/internal/config"
 	"github.com/mortytheplatypus/gozzle/internal/docker"
@@ -44,9 +45,10 @@ func New(cfg *config.Config) (*Server, error) {
 	ctx, cancel := context.WithCancel(context.Background())
 
 	srv := &http.Server{
-		Addr:        cfg.ListenAddr,
-		Handler:     checkHost(cfg.AllowedHosts, mux),
-		BaseContext: func(net.Listener) context.Context { return ctx },
+		Addr:              cfg.ListenAddr,
+		Handler:           checkHost(cfg.AllowedHosts, mux),
+		ReadHeaderTimeout: 10 * time.Second,
+		BaseContext:       func(net.Listener) context.Context { return ctx },
 	}
 	srv.RegisterOnShutdown(cancel)
 

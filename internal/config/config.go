@@ -68,6 +68,7 @@ func envIntOrDefault(key string, fallback int) int {
 
 	n, err := strconv.Atoi(v)
 	if err != nil || n < 1 {
+		log.Printf("config: warning: %s=%q is not a whole number above 0, using %d", key, v, fallback)
 		return fallback
 	}
 
