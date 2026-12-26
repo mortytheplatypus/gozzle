@@ -37,7 +37,20 @@ client ── HTTP/SSE ──▶ gozzle ── HTTP over unix socket ──▶ d
 
 ## Run
 
-Needs Go 1.24 and access to the Docker socket (root or the `docker` group).
+With Docker, from a clone of this repo:
+
+```bash
+docker compose up --build --detach
+```
+
+`docker-compose.yml` publishes the port on `127.0.0.1` only. Gozzle has no login: anyone who can reach the port can read every
+container's logs. Adding `:ro` to the socket mount does not limit what a program can ask Docker to do.
+
+The container runs as root because the group that owns the socket differs per host. On Linux you can use an unprivileged
+user in that group instead: add `user: "65534:GID"` to the service, with the number from
+`stat -c %g /var/run/docker.sock`.
+
+Without Docker Compose, it needs Go 1.24 and access to the Docker socket (root or the `docker` group):
 
 ```bash
 cp .env.example .env
