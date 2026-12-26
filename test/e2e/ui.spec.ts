@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { readFileSync } from "node:fs";
 
 const container = (name: string, state: string) =>
   ({ id: name, names: ["/" + name], image: "nginx", state, status: state, created: 1700000000 });
@@ -250,6 +251,37 @@ test("search filters the loaded lines and new ones", async ({ page }) => {
   await expect(page.locator("#matches")).toHaveText("");
 });
 
+test("download saves every loaded line, also those the search hides", async ({ page }) => {
+  const download = async () => {
+    const event = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Download" }).click();
+    const file = await event;
+    return { name: file.suggestedFilename(), lines: readFileSync(await file.path(), "utf8").split("\n") };
+  };
+  const time = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{9}Z /;
+
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: "Download" })).toBeDisabled();
+
+  await page.goto("/?container=worker&tail=6");
+  await page.getByLabel("Search").fill("history 07");
+  await expect(page.locator("#matches")).toHaveText("1 of 6 lines");
+  const single = await download();
+  expect(single.name).toMatch(/^worker-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d\.log$/);
+  expect(single.lines[0]).toMatch(time);
+  expect(single.lines.map((l) => l.replace(time, ""))).toEqual([
+    "stdout history 05 <b>not bold</b>", "stdout history 06", "stdout history 07",
+    "stdout history 08", "stdout history 09", "stderr history 10", "",
+  ]);
+
+  await page.goto("/?container=web&container=worker&tail=1");
+  await expect(page.locator("#logs .message").nth(1)).toBeVisible();
+  await expect(page.getByRole("log")).toContainText("worker");
+  const merged = await download();
+  expect(merged.name).toMatch(/^merged-.*\.log$/);
+  expect(merged.lines.slice(0, 2).map((l) => l.replace(time, ""))).toEqual(["web stderr history 10", "worker stderr history 10"]);
+});
+
 test("log columns line up", async ({ page }) => {
   await page.goto("/?container=worker");
 
@@ -291,7 +323,7 @@ test("filters stay inside a narrow viewport", async ({ page }) => {
   await page.setViewportSize({ width: 520, height: 600 });
   await page.goto("/?container=web");
 
-  for (const control of [page.getByLabel("Search"), page.getByLabel("Tail"), page.getByLabel("Since"), page.getByRole("button", { name: "Apply" })]) {
+  for (const control of [page.getByLabel("Search"), page.getByRole("button", { name: "Download" }), page.getByLabel("Tail"), page.getByLabel("Since"), page.getByRole("button", { name: "Apply" })]) {
     const box = await control.boundingBox();
     expect(box!.x + box!.width).toBeLessThanOrEqual(520);
   }

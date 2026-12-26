@@ -40,8 +40,9 @@
   aside { width: 240px; padding: 12px; display: flex; flex-direction: column; }
   aside header { display: flex; justify-content: space-between; align-items: center; }
   h1 { font-size: 16px; margin: 0; }
-  #refresh { border: 1px solid var(--border); border-radius: 6px; background: none; padding: 2px 8px; cursor: pointer; }
-  #refresh:hover { background: var(--hover); }
+  #refresh, #download { border: 1px solid var(--border); border-radius: 6px; background: none; padding: 2px 8px; cursor: pointer; }
+  #refresh:hover, #download:hover { background: var(--hover); }
+  #download:disabled { opacity: .5; cursor: default; }
   ul { flex: 1; overflow-y: auto; list-style: none; margin: 12px 0; padding: 0; }
   #list-error { margin: 8px 0 0; color: var(--red); overflow-wrap: anywhere; }
   #list-error:empty { display: none; }
@@ -99,6 +100,7 @@
     <div>
       <label>Search <input id="search" type="search" autocomplete="off"></label>
       <span id="matches"></span>
+      <button id="download" type="button" title="Save every loaded line, including those hidden by the search" disabled>Download</button>
     </div>
     <form id="filters">
       <label>Tail <input id="tail" name="tail" type="number" min="0" max="{{TAIL_MAX}}" placeholder="{{TAIL_DEFAULT}}"></label>
@@ -129,6 +131,7 @@
     status: document.getElementById("status"),
     search: document.getElementById("search"),
     matches: document.getElementById("matches"),
+    download: document.getElementById("download"),
     tail: document.getElementById("tail"),
     since: document.getElementById("since"),
   };
@@ -336,7 +339,7 @@
   function clearLogs() {
     els.logs.replaceChildren();
     pending = [];
-    showMatchCount();
+    updateCounts();
   }
 
   function isAtBottom() {
@@ -348,7 +351,8 @@
     for (const row of rows) row.hidden = !row.querySelector(".message").textContent.toLowerCase().includes(query);
   }
 
-  function showMatchCount() {
+  function updateCounts() {
+    els.download.disabled = els.logs.childElementCount === 0;
     els.matches.textContent = els.search.value === "" ? "" :
       `${els.logs.querySelectorAll(":scope > :not([hidden])").length} of ${els.logs.childElementCount} lines`;
   }
@@ -356,8 +360,19 @@
   els.search.oninput = () => {
     const atBottom = isAtBottom();
     hideUnmatched(els.logs.children);
-    showMatchCount();
+    updateCounts();
     if (atBottom) els.logs.scrollTop = els.logs.scrollHeight;
+  };
+
+  els.download.onclick = () => {
+    const names = selected();
+    const text = Array.from(els.logs.children, ({ line }) =>
+      [line.time, ...(names.length > 1 ? [line.container] : []), line.stream, line.message].join(" ") + "\n");
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob(text, { type: "text/plain" }));
+    link.download = `${names.length > 1 ? "merged" : names[0]}-${new Date().toISOString().slice(0, 19).replaceAll(":", "-")}.log`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 10000);
   };
 
   function appendLine(line) {
@@ -379,6 +394,7 @@
     const row = document.createElement("div");
     row.className = line.stream;
     row.key = line.key;
+    row.line = line;
     row.append(time);
     if (merged) {
       const container = cell("span", "container", line.container);
@@ -413,7 +429,7 @@
     }
 
     for (let extra = els.logs.childElementCount - maxLines; extra > 0; extra--) els.logs.firstElementChild.remove();
-    showMatchCount();
+    updateCounts();
     if (atBottom) els.logs.scrollTop = els.logs.scrollHeight;
   }
 
