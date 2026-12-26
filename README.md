@@ -7,7 +7,7 @@ socket: no database, no agents, nothing stored.
 
 ![Logs from three containers merged in time order](docs/screenshot.png)
 
-- **Merged view:** tick several containers and read their logs together, in time order.
+- **Merged view:** tick several containers and read their logs together, in time order, each name in its own color.
 - **Live:** new lines appear as they are written. Dropped streams reconnect, and logs pick up again after a restart.
 - **Search and download** the lines on the page.
 - **Links that keep your view:** the selected containers and filters are in the page URL.

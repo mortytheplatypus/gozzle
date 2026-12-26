@@ -212,6 +212,34 @@ test("merged lines that arrive late go to their place, and the newest are kept",
   await expect(messages.last()).toHaveText("a24999");
 });
 
+test("each merged container has its own color, reused only when they run out", async ({ page }) => {
+  await page.route("/api/logs/stream?*", () => {}); // never answers, so only the lines below are shown
+  const colors = async (count: number) => {
+    const names = Array.from({ length: count }, (_, i) => "c" + i);
+    const opened = page.waitForRequest(/\/logs\/stream/);
+    await page.goto("/?" + names.map((n) => "container=" + n).join("&"));
+    await opened;
+    await page.evaluate((names) => {
+      for (const container of [...names, ...names]) (window as any).appendLine({ container, stream: "stdout", time: "", message: "hi" });
+    }, names);
+    const cells = page.locator("#logs .container");
+    await expect(cells).toHaveCount(2 * count);
+    return cells.evaluateAll((els) => els.map((el) => getComputedStyle(el).color));
+  };
+
+  const five = await colors(5);
+  expect(new Set(five).size).toBe(5);
+  expect(five.slice(5)).toEqual(five.slice(0, 5));
+
+  const seven = await colors(7);
+  expect(new Set(seven).size).toBe(5);
+  expect(seven.slice(7)).toEqual(seven.slice(0, 7));
+
+  const before = await page.locator("#logs .container").first().evaluate((el) => getComputedStyle(el).color);
+  await page.getByRole("switch", { name: "Dark theme" }).click();
+  await expect(page.locator("#logs .container").first()).not.toHaveCSS("color", before);
+});
+
 test("one failing container is named while the others go on", async ({ page }) => {
   await page.goto("/?container=web&container=gone");
 

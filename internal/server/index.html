@@ -140,6 +140,15 @@
   let source = null;
   let retry = 0;
   let since = null;
+  // Few, so they are easy to tell apart. No red: that marks stderr.
+  const containerColors = [
+    "light-dark(#1d4ed8, #60a5fa)",
+    "light-dark(#0f766e, #2dd4bf)",
+    "light-dark(#4d7c0f, #a3e635)",
+    "light-dark(#a16207, #fbbf24)",
+    "light-dark(#a21caf, #e879f9)",
+  ];
+  const colorOf = new Map(); // selected container -> its color in the merged view
   const finished = new Map(); // container -> why its stream finished: "" if it stopped, else the warning
   let pending = [];
   let lastKey = "";
@@ -185,6 +194,19 @@
 
   function selected() {
     return [...new Set(params.getAll("container"))].filter(Boolean).slice(0, maxContainers);
+  }
+
+  // Picks at random among the colors no other selected container has, or among all once they run out.
+  function assignColors() {
+    const names = selected();
+    for (const name of colorOf.keys()) if (!names.includes(name)) colorOf.delete(name);
+    for (const name of names) {
+      if (colorOf.has(name)) continue;
+      const used = [...colorOf.values()];
+      const free = containerColors.filter((c) => !used.includes(c));
+      const from = free.length > 0 ? free : containerColors;
+      colorOf.set(name, from[Math.floor(Math.random() * from.length)]);
+    }
   }
 
   function select(names) {
@@ -266,6 +288,7 @@
     history.replaceState(null, "", "?" + params);
 
     markSelected(els.containers.children);
+    assignColors();
     els.name.textContent = els.name.title = selected().join(", ");
     if (selected().length === 0) {
       setStatus("", true);
@@ -399,6 +422,7 @@
     if (merged) {
       const container = cell("span", "container", line.container);
       container.title = line.container;
+      container.style.color = colorOf.get(line.container);
       row.append(container);
     }
     row.append(cell("span", "stream", line.stream === "stderr" ? "err" : "out"), cell("span", "message", line.message));
