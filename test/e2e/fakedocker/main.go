@@ -48,6 +48,8 @@ func main() {
 	})
 	mux.HandleFunc("GET /containers/{id}/logs", logs)
 
+	// playwright.config.ts waits for this line before starting gozzle.
+	log.Printf("listening on %s", *socket)
 	log.Fatal(http.Serve(l, mux))
 }
 

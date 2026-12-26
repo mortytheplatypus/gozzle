@@ -58,7 +58,7 @@ test/
     └── fakedocker/        # fake Docker Engine API on a unix socket
 ```
 
-Both use a fake Docker; no Docker daemon is needed. One-time setup for the UI tests:
+Both use a fake Docker; no Docker daemon is needed. One-time setup for the UI tests, which need Node 20 or later:
 
 ```bash
 npm install
