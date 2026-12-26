@@ -93,6 +93,17 @@ npx playwright install --only-shell chromium
 | `npm run test:e2e -- -g "tail and since"` | Playwright tests whose name matches |
 | `npm run test:e2e -- --ui` | Playwright's window: pick tests, watch each step |
 
+## Release
+
+Push a version tag. GitHub Actions runs the tests, pushes the amd64 and arm64 image to `ghcr.io/mortytheplatypus/gozzle`
+and creates a GitHub release with generated notes. A tag with a hyphen, such as `v1.2.0-rc.1`, is a pre-release and does
+not move the `latest` image.
+
+```bash
+git tag v0.1.0
+git push origin v0.1.0
+```
+
 ## Configuration
 
 Settings come from the environment or `.env` (see `.env.example`). An invalid number is logged as a warning and the
