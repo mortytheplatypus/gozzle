@@ -43,6 +43,16 @@ type errorResponse struct {
 	Message string `json:"message"`
 }
 
+// apiError is an error Docker itself answered with.
+type apiError struct {
+	status  string
+	message string
+}
+
+func (e *apiError) Error() string {
+	return fmt.Sprintf("docker: %s: %s", e.status, e.message)
+}
+
 func New(socketPath string) *Client {
 
 	var dialer net.Dialer
@@ -148,7 +158,7 @@ func (c *Client) get(ctx context.Context, path string, q url.Values) (*http.Resp
 		defer resp.Body.Close()
 		var body errorResponse
 		json.NewDecoder(resp.Body).Decode(&body)
-		return nil, fmt.Errorf("docker: %s: %s", resp.Status, body.Message)
+		return nil, &apiError{status: resp.Status, message: body.Message}
 	}
 
 	return resp, nil

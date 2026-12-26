@@ -41,6 +41,7 @@ func New(cfg *config.Config) (*Server, error) {
 	mux.HandleFunc("GET /api/health", health)
 	mux.HandleFunc("GET /api/containers", containers.Containers)
 	mux.HandleFunc("GET /api/containers/{id}/logs/stream", containers.Stream)
+	mux.HandleFunc("GET /api/logs/stream", containers.MergedStream)
 
 	ctx, cancel := context.WithCancel(context.Background())
 

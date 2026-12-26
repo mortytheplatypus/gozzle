@@ -130,7 +130,7 @@ func TestForeignHostNeverReachesDocker(t *testing.T) {
 
 	_, base := start(t, func(http.ResponseWriter, *http.Request) { t.Error("request reached Docker") })
 
-	for _, path := range []string{"/", "/api/health", "/api/containers", "/api/containers/web/logs/stream"} {
+	for _, path := range []string{"/", "/api/health", "/api/containers", "/api/containers/web/logs/stream", "/api/logs/stream?container=web"} {
 		req, err := http.NewRequest(http.MethodGet, base+path, nil)
 		if err != nil {
 			t.Fatal(err)

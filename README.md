@@ -98,12 +98,14 @@ default is used.
 | `GET` | `/api/health` | Anyone | `{"status":"ok"}` |
 | `GET` | `/api/containers` | Anyone | All containers, running or stopped |
 | `GET` | `/api/containers/{id}/logs/stream` | Anyone | Last `tail` lines, then new ones, as SSE |
+| `GET` | `/api/logs/stream?container=a&container=b` | Anyone | The same for 1 to 20 containers, merged into one stream |
 
-`{id}` is a container ID or name. Stream query: `tail` (lines, default 100), `since` (Unix seconds).
+`{id}` and `container` are a container ID or name. Stream query: `tail` (lines per container, default 100), `since`
+(Unix seconds).
 
 | Status | When |
 |---|---|
-| `400` | Bad `{id}`, `tail` or `since` |
+| `400` | Bad `{id}`, `container`, `tail` or `since` |
 | `403` | Opened by a name that is not in `GOZZLE_ALLOWED_HOSTS`. This stops other websites from reading logs through your browser (DNS rebinding) |
 | `404` | No such container |
 | `502` | Docker unreachable or returned an error |
@@ -123,6 +125,18 @@ data: {}
 
 `stream` is `stdout` or `stderr`; containers started with `-t` merge both into `stdout`. The `end`
 event comes when the container stops.
+
+The merged stream sends lines as they arrive, so sort by `time` if order across containers matters. Each line also has a
+`container` field, and these events are added:
+
+| Event | Data | When |
+|---|---|---|
+| `stopped` | `{"container":"web"}` | That container's log ended |
+| `warning` | `{"container":"web","message":"Container not found"}` | That container failed; the others go on |
+| `end` | `{}` | Every container is finished |
+
+Its status is `200` even if a container is missing or Docker is unreachable: those come as `warning` events. A comment
+line is sent every 30 seconds so proxies keep quiet streams open.
 
 ## License
 
