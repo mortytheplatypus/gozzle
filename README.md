@@ -45,7 +45,8 @@ go build -o gozzle ./cmd/gozzle
 sudo ./gozzle
 ```
 
-Open <http://127.0.0.1:9090>, pick a container, and set `Tail` / `Since` to filter. The selection and
+Open <http://127.0.0.1:9090>, pick a container, and set `Tail` / `Since` to filter. Tick the
+boxes of several containers (up to 20) to see their logs together, in time order. The selection and
 filters are kept in the page URL. The container list refreshes every 5 seconds while the page is visible.
 A dropped stream reconnects by itself, and logs pick up again when a stopped container restarts.
 

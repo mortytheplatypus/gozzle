@@ -147,6 +147,77 @@ test("a log driver that can't be read is explained and not retried", async ({ pa
   expect(streams).toBe(1);
 });
 
+test("ticked containers are shown together in time order", async ({ page }) => {
+  await page.goto("/?container=web&tail=3");
+  await page.getByRole("checkbox", { name: "Merge worker" }).check();
+
+  await expect(page).toHaveURL(/container=web&container=worker/);
+  await expect(page.getByRole("main").locator("strong")).toHaveText("web, worker");
+  await expect(page.getByRole("status")).toHaveText("1 of 2 running");
+  const rows = page.getByRole("log").locator("> div");
+  await expect(rows.nth(6)).toContainText("live 1");
+  const texts = await rows.evaluateAll((els) =>
+    els.slice(0, 6).map((el) => el.querySelector(".container")!.textContent + " " + el.querySelector(".message")!.textContent));
+  expect(texts).toEqual([
+    "web history 08", "worker history 08", "web history 09", "worker history 09", "web history 10", "worker history 10",
+  ]);
+  const lefts = await rows.locator(".message").evaluateAll((els) => els.map((el) => el.getBoundingClientRect().left));
+  expect(new Set(lefts).size).toBe(1);
+
+  await page.reload();
+  await expect(page.getByRole("checkbox", { name: "Merge web" })).toBeChecked();
+  await expect(page.getByRole("checkbox", { name: "Merge worker" })).toBeChecked();
+
+  await page.getByRole("button", { name: "worker" }).click();
+  await expect(page.getByRole("checkbox", { name: "Merge web" })).not.toBeChecked();
+  await expect(page.getByRole("status")).toHaveText("stopped");
+  await expect(page.getByRole("log").locator(".container")).toHaveCount(0);
+
+  await page.getByRole("checkbox", { name: "Merge worker" }).uncheck();
+  await expect(page.getByRole("status")).toHaveText("");
+  await expect(rows).toHaveCount(0);
+});
+
+test("merged lines that arrive late go to their place, and the newest are kept", async ({ page }) => {
+  await page.route("/api/logs/stream?*", () => {}); // never answers, so only the lines below are shown
+  const opened = page.waitForRequest(/\/logs\/stream/); // opening clears the log
+  await page.goto("/?container=a&container=b");
+  await opened;
+
+  const add = (container: string, from: number, to: number) => page.evaluate(async ([container, from, to]) => {
+    for (let i = from as number; i < (to as number); i++) {
+      const time = new Date(1766377800000 + i * 1000).toISOString();
+      (window as any).appendLine({ container, stream: "stdout", time, message: container + i });
+    }
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  }, [container, from, to]);
+  const messages = page.getByRole("log").locator(".message");
+
+  await add("a", 1, 2);
+  await add("a", 5, 6);
+  await add("b", 3, 4);
+  await add("b", 0, 1);
+  await add("b", 5, 7);
+  await expect(messages).toHaveText(["b0", "a1", "b3", "a5", "b5", "b6"]);
+
+  // Newer lines first, then more than the page keeps of older ones, all in one frame.
+  await page.evaluate(() => {
+    const at = (i: number) => new Date(1766377800000 + i * 1000).toISOString();
+    for (let i = 20000; i < 25000; i++) (window as any).appendLine({ container: "a", stream: "stdout", time: at(i), message: "a" + i });
+    for (let i = 10000; i < 16000; i++) (window as any).appendLine({ container: "b", stream: "stdout", time: at(i), message: "b" + i });
+  });
+  await expect(messages).toHaveCount(5000);
+  await expect(messages.first()).toHaveText("a20000");
+  await expect(messages.last()).toHaveText("a24999");
+});
+
+test("one failing container is named while the others go on", async ({ page }) => {
+  await page.goto("/?container=web&container=gone");
+
+  await expect(page.getByRole("status")).toHaveText("1 of 2 running · gone: Container not found");
+  await expect(page.getByRole("log")).toContainText("live 1");
+});
+
 test("log columns line up", async ({ page }) => {
   await page.goto("/?container=worker");
 
@@ -248,6 +319,7 @@ test("tail above the server's maximum is refused", async ({ page }) => {
 
 test("5000 lines draw quickly and the page keeps at most 5000", async ({ page }) => {
   await page.goto("/");
+  await expect(page.getByRole("button", { name: "web" })).toBeVisible();
 
   const ms = await page.evaluate(async () => {
     const started = performance.now();

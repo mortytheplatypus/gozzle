@@ -50,7 +50,9 @@
   #theme .track::after { content: ""; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: var(--panel); transition: transform .15s; }
   #theme[aria-checked="true"] .track { background: var(--text); }
   #theme[aria-checked="true"] .track::after { transform: translateX(14px); }
-  li button { width: 100%; text-align: left; padding: 6px 8px; border: 0; border-radius: 6px; background: none; cursor: pointer; }
+  li { display: flex; align-items: center; gap: 4px; }
+  li input { flex: none; margin: 0 0 0 4px; }
+  li button { flex: 1; min-width: 0; overflow-wrap: anywhere; text-align: left; padding: 6px 8px; border: 0; border-radius: 6px; background: none; cursor: pointer; }
   li button:hover { background: var(--hover); }
   li button[aria-current="true"] { background: var(--selected); font-weight: 600; }
   li button.exited { color: var(--muted); }
@@ -71,6 +73,7 @@
   #logs > div { display: flex; gap: 14px; }
   #logs .time { flex: 0 0 23ch; }
   #logs .stream { flex: 0 0 3ch; }
+  #logs .container { flex: 0 0 16ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #logs .time, #logs .stream { color: var(--muted); white-space: nowrap; }
   #logs .message { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
   #logs .stderr .stream, #logs .stderr .message { color: var(--red); }
@@ -129,6 +132,8 @@
   let since = null;
   const finished = new Map(); // container -> why its stream finished: "" if it stopped, else the warning
   let pending = [];
+  let lastKey = "";
+  const maxContainers = 20; // the server refuses more
   const sinceSeconds = { "5m": 300, "15m": 900, "1h": 3600, "6h": 21600, "24h": 86400, "7d": 604800 };
 
   els.tail.value = params.get("tail") ?? "";
@@ -149,10 +154,43 @@
     button.type = "button";
     button.textContent = name;
     button.dataset.name = name;
-    button.onclick = () => { params.set("container", name); openStream(); };
+    button.onclick = () => select([name]);
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.title = "Show together with the other checked containers";
+    checkbox.setAttribute("aria-label", "Merge " + name);
+    checkbox.onchange = () => {
+      const others = selected().filter((n) => n !== name);
+      if (checkbox.checked && others.length >= maxContainers) {
+        checkbox.checked = false;
+        setStatus(`at most ${maxContainers} containers can be merged`, false);
+        return;
+      }
+      select(checkbox.checked ? [...others, name] : others);
+    };
     const li = document.createElement("li");
-    li.append(button);
+    li.append(checkbox, button);
     return li;
+  }
+
+  function selected() {
+    return [...new Set(params.getAll("container"))].filter(Boolean).slice(0, maxContainers);
+  }
+
+  function select(names) {
+    params.delete("container");
+    for (const name of names) params.append("container", name);
+    openStream();
+  }
+
+  function markSelected(rows) {
+    const names = selected();
+    for (const li of rows) {
+      const button = li.querySelector("button");
+      const on = names.includes(button.dataset.name);
+      button.setAttribute("aria-current", String(on));
+      li.querySelector("input").checked = on;
+    }
   }
 
   async function loadContainers() {
@@ -169,21 +207,20 @@
 
     // Rows are reused so a refresh doesn't drop keyboard focus or a click in progress.
     const current = [...els.containers.children];
-    const existing = new Map(current.map((li) => [li.firstChild.dataset.name, li]));
-    const selected = params.get("container");
-    const wasRunning = states[selected] === "running";
+    const existing = new Map(current.map((li) => [li.querySelector("button").dataset.name, li]));
+    const before = states;
     states = {};
     const rows = list.map((c) => {
       const name = c.names?.[0]?.replace(/^\//, "") ?? c.id.slice(0, 12);
       states[name] = c.state;
       const li = existing.get(name) ?? containerRow(name);
-      const button = li.firstChild;
+      const button = li.querySelector("button");
       button.title = c.image + " · " + c.status;
       button.classList.toggle("exited", c.state !== "running");
-      button.setAttribute("aria-current", String(name === selected));
       return li;
     });
-    if (shouldReopen(selected, wasRunning)) connect();
+    markSelected(rows);
+    if (selected().some((name) => shouldReopen(name, before[name] === "running"))) connect();
 
     if (rows.length === current.length && rows.every((li, i) => li === current[i])) return;
     const focused = document.activeElement;
@@ -197,8 +234,15 @@
   }
 
   function showState() {
-    const running = states[params.get("container")] === "running";
-    setStatus(running ? "running" : "stopped", running);
+    const names = selected();
+    const running = names.filter((n) => states[n] === "running" && !finished.has(n)).length;
+    const warnings = names.filter((n) => finished.get(n));
+    if (names.length === 1) {
+      setStatus(finished.get(names[0]) || (running ? "running" : "stopped"), running === 1);
+      return;
+    }
+    const parts = [`${running} of ${names.length} running`, ...warnings.map((n) => n + ": " + finished.get(n))];
+    setStatus(parts.join(" · "), running > 0 && warnings.length === 0);
   }
 
   function openStream() {
@@ -212,12 +256,12 @@
     for (const [k, v] of [...params]) if (v === "") params.delete(k);
     history.replaceState(null, "", "?" + params);
 
-    const name = params.get("container");
-    for (const b of els.containers.querySelectorAll("button")) {
-      b.setAttribute("aria-current", String(b.dataset.name === name));
+    markSelected(els.containers.children);
+    els.name.textContent = els.name.title = selected().join(", ");
+    if (selected().length === 0) {
+      setStatus("", true);
+      return;
     }
-    els.name.textContent = name ?? "";
-    if (!name) return;
 
     since = els.since.value === "" ? null : Math.floor(Date.now() / 1000) - sinceSeconds[els.since.value];
     showState();
@@ -235,7 +279,8 @@
     disconnect();
 
     const tail = Math.max(Number(params.get("tail") ?? els.tail.placeholder), els.logs.childElementCount);
-    const q = new URLSearchParams({ container: params.get("container"), tail });
+    const q = new URLSearchParams(selected().map((name) => ["container", name]));
+    q.set("tail", tail);
     if (since !== null) q.set("since", since);
 
     source = new EventSource("/api/logs/stream?" + q);
@@ -247,12 +292,12 @@
     source.onmessage = (e) => appendLine(JSON.parse(e.data));
     source.addEventListener("stopped", (e) => {
       finished.set(JSON.parse(e.data).container, "");
-      setStatus("stopped", false);
+      showState();
     });
     source.addEventListener("warning", (e) => {
       const { container, message } = JSON.parse(e.data);
       finished.set(container, message);
-      setStatus(message, false);
+      showState();
     });
     source.addEventListener("end", () => source.close());
     source.onerror = () => {
@@ -284,24 +329,56 @@
   }
 
   function appendLine(line) {
+    // Docker's timestamps have a fixed width, so they sort as text. A line without one stays next to the line before it.
+    line.key = lastKey = line.time || lastKey;
     pending.push(line);
-    if (pending.length > maxLines) pending.splice(0, pending.length - maxLines);
+    if (pending.length > 2 * maxLines) pending = newestPending();
     if (pending.length === 1) requestAnimationFrame(flushLines);
+  }
+
+  function newestPending() {
+    if (selected().length > 1) pending.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+    return pending.slice(-maxLines);
+  }
+
+  function lineRow(line, merged) {
+    const time = cell("time", "time", formatTime(line.time));
+    time.dateTime = line.time;
+    const row = document.createElement("div");
+    row.className = line.stream;
+    row.key = line.key;
+    row.append(time);
+    if (merged) {
+      const container = cell("span", "container", line.container);
+      container.title = line.container;
+      row.append(container);
+    }
+    row.append(cell("span", "stream", line.stream === "stderr" ? "err" : "out"), cell("span", "message", line.message));
+    return row;
   }
 
   function flushLines() {
     const atBottom = els.logs.scrollTop + els.logs.clientHeight >= els.logs.scrollHeight - 4;
-    const rows = document.createDocumentFragment();
-    for (const line of pending) {
-      const time = cell("time", "time", formatTime(line.time));
-      time.dateTime = line.time;
-      const row = document.createElement("div");
-      row.className = line.stream;
-      row.append(time, cell("span", "stream", line.stream === "stderr" ? "err" : "out"), cell("span", "message", line.message));
-      rows.append(row);
-    }
+    const merged = selected().length > 1;
+    const rows = newestPending().map((line) => lineRow(line, merged));
     pending = [];
-    els.logs.append(rows);
+
+    if (merged) {
+      // Both lists are in time order, so one walk up from the bottom finds every place.
+      let below = null;
+      let above = els.logs.lastElementChild;
+      for (const row of rows.reverse()) {
+        while (above && above.key > row.key) {
+          below = above;
+          above = above.previousElementSibling;
+        }
+        els.logs.insertBefore(row, below);
+        below = row;
+      }
+    } else {
+      for (const row of rows) els.logs.append(row);
+    }
+
     for (let extra = els.logs.childElementCount - maxLines; extra > 0; extra--) els.logs.firstElementChild.remove();
     if (atBottom) els.logs.scrollTop = els.logs.scrollHeight;
   }

@@ -1,6 +1,7 @@
 // Command fakedocker serves canned Docker Engine API responses on a unix socket for the Playwright tests.
 // "web" is running: its log stream sends history, then a live line every 300 ms.
 // "worker" has exited: its log stream sends history, then ends.
+// Their history lines interleave: web's are on even seconds, everyone else's one second later.
 // unnamedID has no name and is dead; its log stream also ends.
 package main
 
@@ -74,12 +75,17 @@ func logs(w http.ResponseWriter, r *http.Request) {
 		tail = len(history)
 	}
 
+	start := time.Now().Truncate(2 * time.Second).Add(-time.Minute)
+	if id != "web" {
+		start = start.Add(time.Second)
+	}
+
 	for i, msg := range history[len(history)-tail:] {
 		stream := byte(1)
 		if i == tail-1 {
 			stream = 2
 		}
-		writeFrame(w, stream, msg)
+		writeFrame(w, stream, start.Add(time.Duration(2*i)*time.Second), msg)
 	}
 	w.(http.Flusher).Flush()
 
@@ -92,15 +98,15 @@ func logs(w http.ResponseWriter, r *http.Request) {
 		case <-r.Context().Done():
 			return
 		case <-time.After(300 * time.Millisecond):
-			writeFrame(w, 1, fmt.Sprintf("live %d", n))
+			writeFrame(w, 1, time.Now(), fmt.Sprintf("live %d", n))
 			w.(http.Flusher).Flush()
 		}
 	}
 }
 
-func writeFrame(w io.Writer, stream byte, msg string) {
+func writeFrame(w io.Writer, stream byte, at time.Time, msg string) {
 
-	payload := time.Now().UTC().Format(time.RFC3339Nano) + " " + msg + "\n"
+	payload := at.UTC().Format("2006-01-02T15:04:05.000000000Z07:00") + " " + msg + "\n"
 
 	header := make([]byte, 8)
 	header[0] = stream
