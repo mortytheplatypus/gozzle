@@ -95,6 +95,60 @@ func TestIndex(t *testing.T) {
 	}
 }
 
+func TestCheckHost(t *testing.T) {
+
+	h := checkHost(" logs.example.com, Gozzle.lan,", http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+
+	for host, want := range map[string]int{
+		"127.0.0.1:9090":            http.StatusOK,
+		"192.168.1.5":               http.StatusOK,
+		"[::1]:9090":                http.StatusOK,
+		"[::1]":                     http.StatusOK,
+		"localhost:9090":            http.StatusOK,
+		"LOCALHOST":                 http.StatusOK,
+		"logs.example.com":          http.StatusOK,
+		"gozzle.lan:9090":           http.StatusOK,
+		"":                          http.StatusForbidden,
+		"evil.example":              http.StatusForbidden,
+		"evil.example:9090":         http.StatusForbidden,
+		"127.0.0.1.evil.example":    http.StatusForbidden,
+		"localhost.evil.example":    http.StatusForbidden,
+		"evil.logs.example.com":     http.StatusForbidden,
+		"logs.example.com.evil.com": http.StatusForbidden,
+	} {
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.Host = host
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != want {
+			t.Errorf("host %q: status %d, want %d", host, rec.Code, want)
+		}
+	}
+}
+
+func TestForeignHostNeverReachesDocker(t *testing.T) {
+
+	_, base := start(t, func(http.ResponseWriter, *http.Request) { t.Error("request reached Docker") })
+
+	for _, path := range []string{"/", "/api/health", "/api/containers", "/api/containers/web/logs/stream"} {
+		req, err := http.NewRequest(http.MethodGet, base+path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Host = "evil.example"
+
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusForbidden || !strings.Contains(string(body), "GOZZLE_ALLOWED_HOSTS") {
+			t.Errorf("%s: status %d, body %q", path, resp.StatusCode, body)
+		}
+	}
+}
+
 func TestShutdownEndsOpenStreams(t *testing.T) {
 
 	s, base := start(t, func(w http.ResponseWriter, r *http.Request) {

@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -44,7 +45,7 @@ func New(cfg *config.Config) (*Server, error) {
 
 	srv := &http.Server{
 		Addr:        cfg.ListenAddr,
-		Handler:     mux,
+		Handler:     checkHost(cfg.AllowedHosts, mux),
 		BaseContext: func(net.Listener) context.Context { return ctx },
 	}
 	srv.RegisterOnShutdown(cancel)
@@ -61,6 +62,28 @@ func (s *Server) ListenAndServe() error {
 // and waits for in-flight requests to finish.
 func (s *Server) Shutdown(ctx context.Context) error {
 	return s.http.Shutdown(ctx)
+}
+
+// checkHost serves only requests addressed to an IP, localhost or a name in the comma-separated allowed list.
+func checkHost(allowed string, next http.Handler) http.Handler {
+
+	names := map[string]bool{"localhost": true}
+	for _, name := range strings.Split(allowed, ",") {
+		if name = strings.TrimSpace(name); name != "" {
+			names[strings.ToLower(name)] = true
+		}
+	}
+
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+
+		host := (&url.URL{Host: r.Host}).Hostname()
+		if net.ParseIP(host) == nil && !names[strings.ToLower(host)] {
+			http.Error(w, "Host not allowed. To open gozzle by this name, add it to GOZZLE_ALLOWED_HOSTS.", http.StatusForbidden)
+			return
+		}
+
+		next.ServeHTTP(w, r)
+	})
 }
 
 func health(w http.ResponseWriter, _ *http.Request) {

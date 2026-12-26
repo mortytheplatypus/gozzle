@@ -18,6 +18,7 @@ const (
 
 type Config struct {
 	ListenAddr                     string
+	AllowedHosts                   string
 	GracefulShutdownTimeoutSeconds int
 	DockerSocket                   string
 	LogTailDefault                 int
@@ -30,6 +31,7 @@ func Load() *Config {
 
 	return &Config{
 		ListenAddr:                     envOrDefault("GOZZLE_LISTEN", defaultListenAddr),
+		AllowedHosts:                   os.Getenv("GOZZLE_ALLOWED_HOSTS"),
 		GracefulShutdownTimeoutSeconds: envIntOrDefault("GOZZLE_GRACEFUL_SHUTDOWN_TIMEOUT_SECONDS", defaultGracefulShutdownTimeoutSeconds),
 		DockerSocket:                   envOrDefault("GOZZLE_DOCKER_SOCKET", defaultDockerSocket),
 		LogTailDefault:                 envIntOrDefault("GOZZLE_LOG_TAIL_DEFAULT", defaultLogTailDefault),

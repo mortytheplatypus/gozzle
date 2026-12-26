@@ -18,8 +18,8 @@ func main() {
 
 	cfg := config.Load()
 
-	log.Printf("config: listen=%s graceful-shutdown-timeout=%ds docker-socket=%s log-tail-default=%d log-tail-max=%d",
-		cfg.ListenAddr, cfg.GracefulShutdownTimeoutSeconds, cfg.DockerSocket, cfg.LogTailDefault, cfg.LogTailMax)
+	log.Printf("config: listen=%s allowed-hosts=%s graceful-shutdown-timeout=%ds docker-socket=%s log-tail-default=%d log-tail-max=%d",
+		cfg.ListenAddr, cfg.AllowedHosts, cfg.GracefulShutdownTimeoutSeconds, cfg.DockerSocket, cfg.LogTailDefault, cfg.LogTailMax)
 
 	srv, err := server.New(cfg)
 	if err != nil {

@@ -6,6 +6,7 @@ func TestLoadDefaults(t *testing.T) {
 
 	for _, key := range []string{
 		"GOZZLE_LISTEN",
+		"GOZZLE_ALLOWED_HOSTS",
 		"GOZZLE_GRACEFUL_SHUTDOWN_TIMEOUT_SECONDS",
 		"GOZZLE_DOCKER_SOCKET",
 		"GOZZLE_LOG_TAIL_DEFAULT",

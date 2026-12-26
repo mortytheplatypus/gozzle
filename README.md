@@ -83,6 +83,7 @@ Settings come from the environment or `.env` (see `.env.example`).
 | Env | Default | What it does |
 |---|---|---|
 | `GOZZLE_LISTEN` | `127.0.0.1:9090` | Listen address |
+| `GOZZLE_ALLOWED_HOSTS` | (none) | Comma-separated names, without ports, that gozzle may be opened by, such as `logs.example.com`. IP addresses and `localhost` always work |
 | `GOZZLE_GRACEFUL_SHUTDOWN_TIMEOUT_SECONDS` | `15` | How long shutdown waits for requests |
 | `GOZZLE_DOCKER_SOCKET` | `/var/run/docker.sock` | Docker Engine socket |
 | `GOZZLE_LOG_TAIL_DEFAULT` | `100` | History lines when `tail` is not given |
@@ -102,6 +103,7 @@ Settings come from the environment or `.env` (see `.env.example`).
 | Status | When |
 |---|---|
 | `400` | Bad `{id}`, `tail` or `since` |
+| `403` | Opened by a name that is not in `GOZZLE_ALLOWED_HOSTS`. This stops other websites from reading logs through your browser (DNS rebinding) |
 | `404` | No such container |
 | `502` | Docker unreachable or returned an error |
 
