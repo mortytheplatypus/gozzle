@@ -118,3 +118,7 @@ data: {}
 
 `stream` is `stdout` or `stderr`; containers started with `-t` merge both into `stdout`. The `end`
 event comes when the container stops.
+
+## License
+
+[MIT](LICENSE)
