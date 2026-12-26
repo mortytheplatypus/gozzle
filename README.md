@@ -46,7 +46,7 @@ sudo ./gozzle
 ```
 
 Open <http://127.0.0.1:9090>, pick a container, and set `Tail` / `Since` to filter. The selection and
-filters are kept in the page URL.
+filters are kept in the page URL. The container list refreshes every 5 seconds while the page is visible.
 
 ## Test
 

@@ -27,6 +27,37 @@ test("a container without a name is listed by its short id", async ({ page }) =>
   await expect(page.getByRole("log")).toContainText("history 10");
 });
 
+test("the container list refreshes by itself", async ({ page }) => {
+  const container = (name: string, state: string) =>
+    ({ id: name, names: ["/" + name], image: "nginx", state, status: state, created: 1700000000 });
+  let list: object[] | null = [container("web", "running"), container("worker", "running")];
+  await page.route("/api/containers", (route) =>
+    list ? route.fulfill({ json: list }) : route.fulfill({ status: 502, body: "Docker unavailable" }));
+
+  await page.clock.install();
+  await page.goto("/");
+  const buttons = page.getByRole("list").getByRole("button");
+  await expect(buttons).toHaveText(["web", "worker"]);
+  await buttons.nth(1).focus();
+
+  list = [container("new", "running"), container("worker", "exited")];
+  await page.clock.runFor(5000);
+  await expect(buttons).toHaveText(["new", "worker"]);
+  await expect(buttons.nth(1)).toHaveClass("exited");
+  await expect(buttons.nth(1)).toBeFocused();
+
+  list = null;
+  await page.clock.runFor(5000);
+  await expect(page.getByRole("alert")).toHaveText("Can't refresh: Docker unavailable");
+  await expect(buttons).toHaveText(["new", "worker"]);
+
+  list = [container("worker", "running")];
+  await page.clock.runFor(5000);
+  await expect(buttons).toHaveText(["worker"]);
+  await expect(buttons.first()).not.toHaveClass("exited");
+  await expect(page.getByRole("alert")).toBeHidden();
+});
+
 test("log columns line up", async ({ page }) => {
   await page.goto("/?container=worker");
 

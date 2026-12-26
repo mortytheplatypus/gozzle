@@ -43,6 +43,8 @@
   #refresh { border: 1px solid var(--border); border-radius: 6px; background: none; padding: 2px 8px; cursor: pointer; }
   #refresh:hover { background: var(--hover); }
   ul { flex: 1; overflow-y: auto; list-style: none; margin: 12px 0; padding: 0; }
+  #list-error { margin: 8px 0 0; color: var(--red); overflow-wrap: anywhere; }
+  #list-error:empty { display: none; }
   #theme { display: flex; align-items: center; gap: 10px; padding: 6px 4px; border: 0; background: none; cursor: pointer; }
   #theme .track { position: relative; width: 34px; height: 20px; border-radius: 10px; background: var(--border); transition: background .15s; }
   #theme .track::after { content: ""; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: var(--panel); transition: transform .15s; }
@@ -80,6 +82,7 @@
     <h1>Containers</h1>
     <button id="refresh" type="button" aria-label="Refresh containers">↻</button>
   </header>
+  <p id="list-error" role="alert"></p>
   <ul id="containers"></ul>
   <button id="theme" type="button" role="switch" aria-checked="false"><span class="track"></span>Dark theme</button>
 </aside>
@@ -109,9 +112,10 @@
 </main>
 <script>
   const params = new URLSearchParams(location.search);
-  const states = {};
+  let states = {};
   const els = {
     containers: document.getElementById("containers"),
+    listError: document.getElementById("list-error"),
     logs: document.getElementById("logs"),
     name: document.getElementById("name"),
     status: document.getElementById("status"),
@@ -132,32 +136,58 @@
     els.status.className = ok ? "running" : "stopped";
   }
 
+  function setListError(text) {
+    // Rewriting the same text would make screen readers announce it on every poll.
+    if (els.listError.textContent !== text) els.listError.textContent = text;
+  }
+
+  function containerRow(name) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = name;
+    button.dataset.name = name;
+    button.onclick = () => { params.set("container", name); openStream(); };
+    const li = document.createElement("li");
+    li.append(button);
+    return li;
+  }
+
   async function loadContainers() {
-    els.containers.replaceChildren();
     let list;
     try {
       const resp = await fetch("/api/containers");
       if (!resp.ok) throw new Error(await resp.text());
       list = await resp.json();
     } catch (err) {
-      setStatus("containers: " + err.message, false);
+      setListError("Can't refresh: " + err.message);
       return;
     }
-    for (const c of list) {
+    setListError("");
+
+    // Rows are reused so a refresh doesn't drop keyboard focus or a click in progress.
+    const current = [...els.containers.children];
+    const existing = new Map(current.map((li) => [li.firstChild.dataset.name, li]));
+    states = {};
+    const rows = list.map((c) => {
       const name = c.names?.[0]?.replace(/^\//, "") ?? c.id.slice(0, 12);
       states[name] = c.state;
-      const button = document.createElement("button");
-      button.type = "button";
-      button.textContent = name;
+      const li = existing.get(name) ?? containerRow(name);
+      const button = li.firstChild;
       button.title = c.image + " · " + c.status;
-      button.dataset.name = name;
-      if (c.state !== "running") button.classList.add("exited");
+      button.classList.toggle("exited", c.state !== "running");
       button.setAttribute("aria-current", String(name === params.get("container")));
-      button.onclick = () => { params.set("container", name); openStream(); };
-      const li = document.createElement("li");
-      li.append(button);
-      els.containers.append(li);
-    }
+      return li;
+    });
+
+    if (rows.length === current.length && rows.every((li, i) => li === current[i])) return;
+    const focused = document.activeElement;
+    els.containers.replaceChildren(...rows);
+    if (els.containers.contains(focused)) focused.focus();
+  }
+
+  async function pollContainers() {
+    if (!document.hidden) await loadContainers();
+    setTimeout(pollContainers, 5000);
   }
 
   function openStream() {
@@ -250,6 +280,7 @@
   showTheme();
 
   loadContainers().then(openStream);
+  setTimeout(pollContainers, 5000);
 </script>
 </body>
 </html>
